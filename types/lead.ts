@@ -1,0 +1,33 @@
+export type QueueStatus = "new" | "in_progress" | "complete" | "manual_follow_up";
+
+export interface Lead {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  service_of_interest: string | null;
+  preferred_location: string | null;
+  source_campaign: string | null;
+  queue_status: QueueStatus;
+  call_attempts: number;
+  last_called_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeadGroups {
+  new: Lead[];
+  in_progress: Lead[];
+  complete: Lead[];
+  manual_follow_up: Lead[];
+}
+
+export interface LeadStats {
+  total: number;
+  today: number;
+  new: number;
+  in_progress: number;
+  complete: number;
+  manual_follow_up: number;
+}

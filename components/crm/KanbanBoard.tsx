@@ -1,0 +1,157 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import CrmTopBar from "@/components/crm/CrmTopBar";
+import KanbanColumn from "@/components/crm/KanbanColumn";
+import LeadDetailModal from "@/components/crm/LeadDetailModal";
+import { COLUMN_ORDER, COLUMN_THEMES } from "@/components/crm/column-themes";
+import { Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
+
+interface KanbanBoardProps {
+  initialGroups: LeadGroups;
+  initialError?: string | null;
+}
+
+function deriveStats(g: LeadGroups): LeadStats {
+  const all = [...g.new, ...g.in_progress, ...g.complete, ...g.manual_follow_up];
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  return {
+    total: all.length,
+    new: g.new.length,
+    in_progress: g.in_progress.length,
+    complete: g.complete.length,
+    manual_follow_up: g.manual_follow_up.length,
+    today: all.filter((l) => new Date(l.created_at) >= todayStart).length,
+  };
+}
+
+export default function KanbanBoard({ initialGroups, initialError = null }: KanbanBoardProps) {
+  const [groups, setGroups] = useState<LeadGroups>(initialGroups);
+  const stats = useMemo(() => deriveStats(groups), [groups]);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
+  const [toast, setToast] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const sortedGroups = useMemo<LeadGroups>(() => {
+    const sort = (items: Lead[]) =>
+      [...items].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    return {
+      new: sort(groups.new),
+      in_progress: sort(groups.in_progress),
+      complete: sort(groups.complete),
+      manual_follow_up: sort(groups.manual_follow_up),
+    };
+  }, [groups]);
+
+  const refreshData = async (manual = false) => {
+    if (manual) setIsRefreshing(true);
+    try {
+      const bust = `?t=${Date.now()}`;
+      const res = await fetch(`/api/leads${bust}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Fetch failed");
+      setGroups(await res.json() as LeadGroups);
+      setError(null);
+    } catch {
+      setError("Unable to load leads. Please retry.");
+    } finally {
+      if (manual) setIsRefreshing(false);
+    }
+  };
+
+  // Immediate mount fetch + 30s interval
+  useEffect(() => { refreshData(false).catch(console.error); }, []);
+  useEffect(() => {
+    const id = setInterval(() => refreshData(false).catch(console.error), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const markComplete = async (notes: string) => {
+    if (!selectedLead || selectedLead.queue_status !== "manual_follow_up") return;
+    const prev = groups;
+    const optimistic: Lead = { ...selectedLead, queue_status: "complete", notes, updated_at: new Date().toISOString() };
+    setIsSaving(true);
+    setGroups((cur) => ({
+      ...cur,
+      manual_follow_up: cur.manual_follow_up.filter((l) => l.id !== selectedLead.id),
+      complete: [optimistic, ...cur.complete],
+    }));
+    try {
+      const res = await fetch(`/api/leads/${selectedLead.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ queue_status: "complete", notes }),
+      });
+      if (!res.ok) throw new Error("Update failed");
+      setToast("Lead marked as complete.");
+      setSelectedLead(null);
+      await refreshData(false);
+    } catch {
+      setGroups(prev);
+      setError("Update failed. Data restored.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#f0f4f8]">
+      <CrmTopBar stats={stats} isRefreshing={isRefreshing} onRefresh={() => refreshData(true)} />
+
+      {error ? (
+        <div className="mx-4 mt-4 rounded-xl border border-orange-200 bg-white px-4 py-3 text-sm text-zinc-800 md:mx-6">
+          <div className="flex items-center justify-between gap-2">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => refreshData(true)}
+              className="rounded-full bg-rausch-orange px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-orange-500"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex-1 px-3 py-5 md:px-6 md:py-6">
+        <div className="mx-auto max-w-[1600px]">
+          {/* Mobile: vertical stack; Desktop: 2-col → 4-col grid */}
+          <div className="flex flex-col gap-4 md:grid md:grid-cols-2 md:gap-5 xl:grid-cols-4">
+            {COLUMN_ORDER.map((status: QueueStatus) => (
+              <KanbanColumn
+                key={status}
+                theme={COLUMN_THEMES[status]}
+                status={status}
+                leads={sortedGroups[status]}
+                onCardClick={setSelectedLead}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {selectedLead ? (
+        <LeadDetailModal
+          lead={selectedLead}
+          onClose={() => setSelectedLead(null)}
+          onCompleteManualLead={markComplete}
+          isSaving={isSaving}
+        />
+      ) : null}
+
+      {toast ? (
+        <div className="fixed bottom-4 right-4 z-50 rounded-xl bg-rausch-navy px-4 py-2.5 text-sm font-medium text-white shadow-lg">
+          {toast}
+        </div>
+      ) : null}
+    </div>
+  );
+}

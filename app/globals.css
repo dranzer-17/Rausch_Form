@@ -175,12 +175,21 @@ body {
   font-weight: 700;
   line-height: 1.3;
   color: #fff;
-  text-align: right;
+  text-align: left;
 }
 
 .footer .footer_contact_info p {
   margin: 0 0 20px 0;
-  text-align: right;
+  text-align: left;
+}
+
+@media (min-width: 768px) {
+  .footer .footer_contact_info h6 {
+    text-align: right;
+  }
+  .footer .footer_contact_info p {
+    text-align: right;
+  }
 }
 
 .footer .footer_contact_info p:last-child {
@@ -318,11 +327,12 @@ body {
   border-radius: 9999px;
   background-color: #fff;
   color: #1a1a1a;
-  font-size: 0;
-  line-height: 0;
   text-decoration: none;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
   transition: background-color 0.15s ease, transform 0.15s ease;
+  /* Avoid clipping SVG in flex (some browsers with line-height/font-size tricks) */
+  line-height: 1;
+  overflow: visible;
 }
 
 .footer ul.social-icons a.social-icon-btn:hover {
@@ -334,7 +344,69 @@ body {
   transform: scale(0.96);
 }
 
-@media (max-width: 991px) {
+/* Explicit SVG box; beat Tailwind preflight svg { height: auto } edge cases */
+.footer ul.social-icons a.social-icon-btn svg.footer-social-svg {
+  display: block;
+  flex-shrink: 0;
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px;
+  min-height: 18px;
+  max-width: none;
+  overflow: visible;
+  color: inherit;
+}
+
+@media (max-width: 767px) {
+  /* Stack footer columns with spacing between them */
+  .footer .footer-top .row {
+    flex-direction: column;
+    gap: 28px 0;
+  }
+
+  .footer .col-sm-3,
+  .footer .col-sm-6 {
+    width: 100%;
+  }
+
+  /* Hours table: shrink text slightly so it fits */
+  .footer .textwidget > table > tbody tr:not(:first-child) td:not(.tabcol) {
+    font-size: 13px;
+    padding: 5px 12px;
+  }
+
+  .footer .textwidget > table > tbody td.tabcol {
+    padding: 12px 12px 4px;
+  }
+
+  /* Contact: left-align on mobile (right-align only makes sense on desktop) */
+  .footer .footer_contact_info h6,
+  .footer .footer_contact_info p,
+  .footer .footer_contact_info .book-now-link {
+    text-align: left !important;
+  }
+
+  /* Copyright: stack copyright text and social row */
+  .footer ul.social-icons {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: 10px;
+    margin-top: 10px;
+  }
+
+  .footer .copyright .copyright-content,
+  .footer .copyright .footer-social-area {
+    width: 100%;
+    flex: 0 0 100%;
+    max-width: 100%;
+  }
+
+  .footer .copyright .footer-social-area {
+    text-align: left;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 991px) {
   .footer ul.social-icons {
     flex-wrap: wrap;
     justify-content: flex-start;

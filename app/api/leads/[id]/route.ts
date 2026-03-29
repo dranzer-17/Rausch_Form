@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from "next/server";
+import { patchLead } from "@/lib/leads";
+import { QueueStatus } from "@/types/lead";
+
+export const dynamic = "force-dynamic";
+
+const VALID_STATUSES: QueueStatus[] = ["new", "in_progress", "complete", "manual_follow_up"];
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: { id: string } },
+) {
+  try {
+    const body = (await request.json()) as {
+      queue_status?: QueueStatus;
+      notes?: string | null;
+    };
+
+    if (body.queue_status && !VALID_STATUSES.includes(body.queue_status)) {
+      return NextResponse.json({ error: "Invalid queue status." }, { status: 400 });
+    }
+
+    const updated = await patchLead(params.id, body);
+    return NextResponse.json(updated);
+  } catch (error) {
+    console.error("PATCH /api/leads/[id] failed", error);
+    return NextResponse.json({ error: "Failed to update lead." }, { status: 500 });
+  }
+}
