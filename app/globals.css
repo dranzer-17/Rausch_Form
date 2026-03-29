@@ -1,0 +1,355 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --rausch-navy: #003b95;
+  --rausch-orange: #f4911e;
+  /* Match live footer navy / hours (screenshot ~#2B306A, orange ~#ff8c00) */
+  --footer-blue: #2b306a;
+  --footer-hours-orange: #ff8c00;
+  --footer-copyright-bg: #000000;
+}
+
+body {
+  @apply bg-white text-slate-900 antialiased;
+}
+
+/* ---- Footer (rauschpt.net proportions) ---- */
+.footer {
+  background-color: var(--footer-blue);
+  color: #fff;
+  /* rauschpt.net loads Roboto — applied on body via next/font */
+  font-family: Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* Bootstrap-ish container width */
+.footer .container {
+  width: 100%;
+  max-width: 1170px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 15px;
+  padding-right: 15px;
+}
+
+/* Tighter vertical rhythm vs. page content */
+.footer .footer-top {
+  padding-top: 24px;
+  padding-bottom: 24px;
+}
+
+@media (min-width: 992px) {
+  .footer .footer-top {
+    padding-top: 28px;
+    padding-bottom: 28px;
+  }
+}
+
+.footer .footer-top .row {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -15px;
+  margin-right: -15px;
+  align-items: flex-start;
+}
+
+.footer .footer-top .row > [class*="col-"] {
+  padding-left: 15px;
+  padding-right: 15px;
+  box-sizing: border-box;
+}
+
+.footer .col-sm-3 {
+  width: 100%;
+}
+
+.footer .col-sm-6 {
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .footer .col-sm-3 {
+    width: 25%;
+  }
+  .footer .col-sm-6 {
+    width: 50%;
+  }
+}
+
+.footer .widget-title.hidden,
+.footer h2.widget-title.hidden {
+  @apply sr-only;
+}
+
+/* Left menu — ~14–15px bold, tight like WP */
+.footer #menu-footer-menu.menu {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer #menu-footer-menu.menu li {
+  margin: 0;
+  padding: 0;
+  line-height: 22px;
+}
+
+.footer #menu-footer-menu.menu li + li {
+  margin-top: 4px;
+}
+
+.footer #menu-footer-menu.menu a {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 22px;
+  color: #fff;
+  text-decoration: none;
+}
+
+.footer #menu-footer-menu.menu a:hover {
+  color: var(--footer-hours-orange);
+  text-decoration: underline;
+}
+
+/* Hours table card */
+.footer .textwidget > table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.2);
+}
+
+.footer .textwidget > table > tbody {
+  background-color: var(--footer-hours-orange);
+  color: #fff;
+}
+
+.footer .textwidget > table > tbody > tr:first-child th {
+  background-color: #fff;
+  color: var(--footer-blue);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  padding: 14px 20px 12px;
+  border: none;
+}
+
+.footer .textwidget > table > tbody td.tabcol {
+  padding: 14px 20px 6px;
+  text-align: center;
+}
+
+.footer .textwidget > table > tbody td.tabcol h5 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #fff;
+}
+
+.footer .textwidget > table > tbody tr:not(:first-child) td:not(.tabcol) {
+  padding: 6px 20px;
+  font-size: 15px;
+  line-height: 22px;
+  vertical-align: top;
+}
+
+.footer .textwidget > table > tbody tr:not(:first-child) td:not(.tabcol):last-child {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.footer .textwidget > table > tbody > tr:last-child td {
+  padding-bottom: 18px;
+}
+
+/* Contact column */
+.footer .footer_contact_info h6 {
+  margin: 0 0 8px 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #fff;
+  text-align: right;
+}
+
+.footer .footer_contact_info p {
+  margin: 0 0 20px 0;
+  text-align: right;
+}
+
+.footer .footer_contact_info p:last-child {
+  margin-bottom: 0;
+}
+
+.footer .footer_contact_info a {
+  color: #fff;
+  font-size: 15px;
+  line-height: 22px;
+  text-decoration: none;
+}
+
+.footer .footer_contact_info a:hover {
+  color: var(--footer-hours-orange);
+  text-decoration: underline;
+}
+
+.footer .footer_contact_info p.footer-addr-tight a {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.footer .footer_contact_info a.c-link {
+  color: #fff;
+}
+
+.footer .footer_contact_info .book-now-link .text {
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Copyright — black bar; left copy + inquiry, right Stay Connected + round icons (rauschpt.net) */
+.footer .copyright {
+  background-color: var(--footer-copyright-bg);
+  padding-top: 14px;
+  padding-bottom: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.footer .copyright .row,
+.footer .copyright .copyright-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-left: -15px;
+  margin-right: -15px;
+}
+
+.footer .copyright .row > [class*="col-"] {
+  padding-left: 15px;
+  padding-right: 15px;
+  box-sizing: border-box;
+}
+
+.footer .copyright .col-lg-6 {
+  width: 100%;
+}
+
+@media (min-width: 992px) {
+  .footer .copyright .row,
+  .footer .copyright .copyright-row {
+    flex-wrap: nowrap;
+  }
+
+  .footer .copyright .col-lg-6 {
+    width: 50%;
+    flex: 0 0 50%;
+    max-width: 50%;
+  }
+
+  .footer .copyright .footer-social-area {
+    text-align: right;
+  }
+}
+
+.footer .copyright .copy-right-text {
+  font-size: 14px;
+  line-height: 22px;
+  color: #fff;
+}
+
+.footer .copyright .copy-right-text a {
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.footer .copyright .copy-right-text a:hover {
+  text-decoration: underline;
+}
+
+.footer .copyright .copyright-inquiry-note {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+/* Social: Stay Connected + white circular icon buttons */
+.footer ul.social-icons {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: 100%;
+}
+
+.footer ul.social-icons li {
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.footer ul.social-icons li.text {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: #fff;
+  margin-right: 6px;
+}
+
+.footer ul.social-icons a.social-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background-color: #fff;
+  color: #1a1a1a;
+  font-size: 0;
+  line-height: 0;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.footer ul.social-icons a.social-icon-btn:hover {
+  background-color: #f0f0f0;
+  text-decoration: none;
+}
+
+.footer ul.social-icons a.social-icon-btn:active {
+  transform: scale(0.96);
+}
+
+@media (max-width: 991px) {
+  .footer ul.social-icons {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: 10px;
+    margin-top: 10px;
+  }
+
+  .footer .copyright .copyright-content,
+  .footer .copyright .footer-social-area {
+    width: 100%;
+    flex: 0 0 100%;
+    max-width: 100%;
+  }
+
+  .footer .copyright .footer-social-area {
+    text-align: left;
+  }
+}
