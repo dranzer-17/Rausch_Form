@@ -122,40 +122,16 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         </div>
       ) : null}
 
-      <div className="flex-1 px-3 py-5 md:px-6 md:py-6">
+      <div className="flex-1 px-3 py-5 pb-24 md:px-6 md:py-6 md:pb-6">
         <div className="mx-auto max-w-[1600px]">
-          {/* Mobile: fixed-width structured phase tabs */}
-          <div className="mb-3 md:hidden">
-            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
-              {COLUMN_ORDER.map((status: QueueStatus) => {
-                const isActive = activeMobileStatus === status;
-                const theme = COLUMN_THEMES[status];
-                return (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() => setActiveMobileStatus(status)}
-                    className={`flex h-11 w-full flex-col items-center justify-center rounded-xl px-1 text-center transition ${isActive
-                      ? "bg-rausch-navy text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
-                      : "bg-zinc-50 text-zinc-700 hover:bg-zinc-100"}`}
-                  >
-                    <span className="text-[11px] font-semibold leading-tight">{theme.title}</span>
-                    <span className={`mt-0.5 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${isActive ? "bg-white/20 text-white" : `${theme.countBg} ${theme.countText}`}`}>
-                      {sortedGroups[status].length}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-2">
-              <KanbanColumn
-                theme={COLUMN_THEMES[activeMobileStatus]}
-                status={activeMobileStatus}
-                leads={sortedGroups[activeMobileStatus]}
-                onCardClick={setSelectedLead}
-              />
-            </div>
+          {/* Mobile: single active phase column */}
+          <div className="md:hidden">
+            <KanbanColumn
+              theme={COLUMN_THEMES[activeMobileStatus]}
+              status={activeMobileStatus}
+              leads={sortedGroups[activeMobileStatus]}
+              onCardClick={setSelectedLead}
+            />
           </div>
 
           {/* Desktop: 2-col -> 4-col grid */}
@@ -173,6 +149,33 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         </div>
       </div>
 
+      {/* Mobile: fixed bottom phase tabs */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/90 bg-white/95 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
+        <div className="mx-auto max-w-[1600px]">
+          <div className="grid grid-cols-4 gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
+            {COLUMN_ORDER.map((status: QueueStatus) => {
+              const isActive = activeMobileStatus === status;
+              const theme = COLUMN_THEMES[status];
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setActiveMobileStatus(status)}
+                  className={`flex h-11 w-full flex-col items-center justify-center rounded-xl px-1 text-center transition ${isActive
+                    ? "bg-rausch-navy text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+                    : "bg-zinc-50 text-zinc-700 hover:bg-zinc-100"}`}
+                >
+                  <span className="text-[11px] font-semibold leading-tight">{theme.title}</span>
+                  <span className={`mt-0.5 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${isActive ? "bg-white/20 text-white" : `${theme.countBg} ${theme.countText}`}`}>
+                    {sortedGroups[status].length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       {selectedLead ? (
         <LeadDetailModal
           lead={selectedLead}
@@ -183,7 +186,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       ) : null}
 
       {toast ? (
-        <div className="fixed bottom-4 right-4 z-50 rounded-xl bg-rausch-navy px-4 py-2.5 text-sm font-medium text-white shadow-lg">
+        <div className="fixed bottom-20 right-4 z-50 rounded-xl bg-rausch-navy px-4 py-2.5 text-sm font-medium text-white shadow-lg md:bottom-4">
           {toast}
         </div>
       ) : null}
