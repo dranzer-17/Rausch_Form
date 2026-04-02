@@ -71,3 +71,7 @@ export async function patchLead(
   if (error) throw new Error(`Supabase update error: ${error.message}`);
   return mapLead(data as Record<string, unknown>);
 }
+
+export async function updateLeadStatus(id: string, status: QueueStatus): Promise<Lead> {
+  return patchLead(id, { queue_status: status });
+}

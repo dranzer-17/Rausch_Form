@@ -1,8 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import {
+  DndContext,
+  DragEndEvent,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { useEffect, useMemo, useRef, useState } from "react";
 import CrmTopBar from "@/components/crm/CrmTopBar";
 import KanbanColumn from "@/components/crm/KanbanColumn";
+import {
+  DND_COLUMN_PREFIX,
+  fromLeadDndId,
+  moveLeadToStatus,
+  reconcileWithPendingMoves,
+  upsertLeadIntoStatus,
+} from "@/components/crm/dnd-utils";
 import LeadDetailModal from "@/components/crm/LeadDetailModal";
 import { COLUMN_ORDER, COLUMN_THEMES } from "@/components/crm/column-themes";
 import { Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
@@ -26,6 +40,32 @@ function deriveStats(g: LeadGroups): LeadStats {
   };
 }
 
+async function updateLeadStatusRequest(id: string, status: QueueStatus): Promise<Lead> {
+  const res = await fetch(`/api/leads/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ queue_status: status }),
+  });
+
+  if (!res.ok) {
+    throw new Error("Status update failed");
+  }
+
+  return (await res.json()) as Lead;
+}
+
+function getTargetStatus(event: DragEndEvent): QueueStatus | null {
+  const overData = event.over?.data.current as { status?: QueueStatus } | undefined;
+  if (overData?.status) return overData.status;
+
+  const overId = String(event.over?.id ?? "");
+  if (overId.startsWith(DND_COLUMN_PREFIX)) {
+    return overId.slice(DND_COLUMN_PREFIX.length) as QueueStatus;
+  }
+
+  return null;
+}
+
 export default function KanbanBoard({ initialGroups, initialError = null }: KanbanBoardProps) {
   const [groups, setGroups] = useState<LeadGroups>(initialGroups);
   const stats = useMemo(() => deriveStats(groups), [groups]);
@@ -35,6 +75,8 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
   const [toast, setToast] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const pendingMovesRef = useRef<Map<string, QueueStatus>>(new Map());
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const sortedGroups = useMemo<LeadGroups>(() => {
     const sort = (items: Lead[]) =>
@@ -53,7 +95,8 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       const bust = `?t=${Date.now()}`;
       const res = await fetch(`/api/leads${bust}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Fetch failed");
-      setGroups(await res.json() as LeadGroups);
+      const incoming = (await res.json()) as LeadGroups;
+      setGroups((current) => reconcileWithPendingMoves(current, incoming, pendingMovesRef.current));
       setError(null);
     } catch {
       setError("Unable to load leads. Please retry.");
@@ -75,10 +118,40 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     return () => clearTimeout(t);
   }, [toast]);
 
+  const handleDragEnd = async (event: DragEndEvent) => {
+    if (!event.over) return;
+
+    const leadId = fromLeadDndId(String(event.active.id));
+    const sourceStatus = (event.active.data.current as { status?: QueueStatus } | undefined)?.status;
+    const targetStatus = getTargetStatus(event);
+
+    if (!leadId || !sourceStatus || !targetStatus || sourceStatus === targetStatus) return;
+
+    const previousGroups = groups;
+    const moved = moveLeadToStatus(groups, leadId, targetStatus);
+    if (!moved) return;
+
+    pendingMovesRef.current.set(leadId, targetStatus);
+    setGroups(moved.nextGroups);
+    setError(null);
+
+    try {
+      const updated = await updateLeadStatusRequest(leadId, targetStatus);
+      pendingMovesRef.current.delete(leadId);
+      setGroups((current) => upsertLeadIntoStatus(current, updated, targetStatus));
+      setToast(`Lead moved to ${COLUMN_THEMES[targetStatus].title}.`);
+    } catch {
+      pendingMovesRef.current.delete(leadId);
+      setGroups(previousGroups);
+      setError("Status update failed. Move was rolled back.");
+    }
+  };
+
   const markComplete = async (notes: string) => {
     if (!selectedLead || selectedLead.queue_status !== "manual_follow_up") return;
     const prev = groups;
     const optimistic: Lead = { ...selectedLead, queue_status: "complete", notes, updated_at: new Date().toISOString() };
+    pendingMovesRef.current.set(selectedLead.id, "complete");
     setIsSaving(true);
     setGroups((cur) => ({
       ...cur,
@@ -92,10 +165,12 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         body: JSON.stringify({ queue_status: "complete", notes }),
       });
       if (!res.ok) throw new Error("Update failed");
+      pendingMovesRef.current.delete(selectedLead.id);
       setToast("Lead marked as complete.");
       setSelectedLead(null);
       await refreshData(false);
     } catch {
+      pendingMovesRef.current.delete(selectedLead.id);
       setGroups(prev);
       setError("Update failed. Data restored.");
     } finally {
@@ -122,32 +197,40 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         </div>
       ) : null}
 
-      <div className="flex-1 px-3 py-5 pb-24 md:px-6 md:py-6 md:pb-6">
-        <div className="mx-auto max-w-[1600px]">
-          {/* Mobile: single active phase column */}
-          <div className="md:hidden">
-            <KanbanColumn
-              theme={COLUMN_THEMES[activeMobileStatus]}
-              status={activeMobileStatus}
-              leads={sortedGroups[activeMobileStatus]}
-              onCardClick={setSelectedLead}
-            />
-          </div>
-
-          {/* Desktop: 2-col -> 4-col grid */}
-          <div className="hidden md:grid md:grid-cols-2 md:gap-5 xl:grid-cols-4">
-            {COLUMN_ORDER.map((status: QueueStatus) => (
+      <DndContext
+        sensors={sensors}
+        onDragEnd={(event) => {
+          void handleDragEnd(event);
+        }}
+      >
+        <div className="flex-1 px-3 py-5 pb-24 md:px-6 md:py-6 md:pb-6">
+          <div className="mx-auto max-w-[1600px]">
+            {/* Mobile: single active phase column */}
+            <div className="md:hidden">
               <KanbanColumn
-                key={status}
-                theme={COLUMN_THEMES[status]}
-                status={status}
-                leads={sortedGroups[status]}
+                theme={COLUMN_THEMES[activeMobileStatus]}
+                status={activeMobileStatus}
+                leads={sortedGroups[activeMobileStatus]}
                 onCardClick={setSelectedLead}
               />
-            ))}
+            </div>
+
+            {/* Desktop: 2-col -> 4-col grid */}
+            <div className="hidden md:grid md:grid-cols-2 md:gap-5 xl:grid-cols-4">
+              {COLUMN_ORDER.map((status: QueueStatus) => (
+                <KanbanColumn
+                  key={status}
+                  theme={COLUMN_THEMES[status]}
+                  status={status}
+                  leads={sortedGroups[status]}
+                  onCardClick={setSelectedLead}
+                />
+              ))}
+            </div>
           </div>
+
         </div>
-      </div>
+      </DndContext>
 
       {/* Mobile: fixed bottom phase tabs */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/90 bg-white/95 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">

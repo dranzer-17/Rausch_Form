@@ -1,6 +1,9 @@
 import { Inbox } from "lucide-react";
+import { useDroppable } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import LeadCard from "@/components/crm/LeadCard";
 import type { ColumnTheme } from "@/components/crm/column-themes";
+import { toColumnDndId, toLeadDndId } from "@/components/crm/dnd-utils";
 import { Lead, QueueStatus } from "@/types/lead";
 
 interface KanbanColumnProps {
@@ -11,6 +14,11 @@ interface KanbanColumnProps {
 }
 
 export default function KanbanColumn({ theme, status, leads, onCardClick }: KanbanColumnProps) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: toColumnDndId(status),
+    data: { type: "column", status },
+  });
+
   return (
     <section className={`flex flex-col overflow-hidden rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.07)] md:min-h-[420px]`}>
       {/* Column header — accent bar top + white title row */}
@@ -23,23 +31,31 @@ export default function KanbanColumn({ theme, status, leads, onCardClick }: Kanb
       </div>
 
       {/* Cards area */}
-      <div className={`flex flex-1 flex-col gap-2 p-2.5 ${theme.columnBg}`}>
-        {leads.length > 0 ? (
-          leads.map((lead) => (
-            <LeadCard
-              key={lead.id}
-              lead={lead}
-              status={status}
-              theme={theme}
-              onClick={() => onCardClick(lead)}
-            />
-          ))
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-zinc-300">
-            <Inbox className="h-7 w-7" strokeWidth={1.5} />
-            <p className="text-xs font-medium text-zinc-400">No leads</p>
-          </div>
-        )}
+      <div
+        ref={setNodeRef}
+        className={`flex flex-1 flex-col gap-2 p-2.5 transition ${theme.columnBg} ${isOver ? "ring-2 ring-rausch-navy/30" : ""}`}
+      >
+        <SortableContext
+          items={leads.map((lead) => toLeadDndId(lead.id))}
+          strategy={verticalListSortingStrategy}
+        >
+          {leads.length > 0 ? (
+            leads.map((lead) => (
+              <LeadCard
+                key={lead.id}
+                lead={lead}
+                status={status}
+                theme={theme}
+                onClick={() => onCardClick(lead)}
+              />
+            ))
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-zinc-300">
+              <Inbox className="h-7 w-7" strokeWidth={1.5} />
+              <p className="text-xs font-medium text-zinc-400">No leads</p>
+            </div>
+          )}
+        </SortableContext>
       </div>
     </section>
   );

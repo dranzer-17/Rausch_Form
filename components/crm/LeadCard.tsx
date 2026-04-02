@@ -1,6 +1,9 @@
 import { format } from "date-fns";
-import { CalendarDays, MapPin, Phone } from "lucide-react";
+import { MapPin, Phone } from "lucide-react";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { ColumnTheme } from "@/components/crm/column-themes";
+import { toLeadDndId } from "@/components/crm/dnd-utils";
 import { Lead, QueueStatus } from "@/types/lead";
 
 interface LeadCardProps {
@@ -12,13 +15,32 @@ interface LeadCardProps {
 
 export default function LeadCard({ lead, status, theme, onClick }: LeadCardProps) {
   const service = lead.service_of_interest?.trim() || "General Inquiry";
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: toLeadDndId(lead.id),
+    data: {
+      type: "lead",
+      leadId: lead.id,
+      status,
+    },
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
 
   return (
     <article
-      className={`group cursor-pointer overflow-hidden rounded-xl border border-zinc-200/80 border-l-4 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition duration-150 hover:shadow-[0_4px_14px_rgba(0,59,149,0.10)] hover:-translate-y-px ${theme.cardBorder}`}
-      onClick={onClick}
+      ref={setNodeRef}
+      style={style}
+      className={`group cursor-pointer overflow-hidden rounded-xl border border-zinc-200/80 border-l-4 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition duration-150 hover:shadow-[0_4px_14px_rgba(0,59,149,0.10)] hover:-translate-y-px ${theme.cardBorder} ${isDragging ? "opacity-55" : ""}`}
+      onClick={() => {
+        if (!isDragging) onClick();
+      }}
       role="button"
       tabIndex={0}
+      {...attributes}
+      {...listeners}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); }
       }}
