@@ -63,8 +63,8 @@ export default function CrmTopBar({ stats, isRefreshing, onRefresh }: CrmTopBarP
             </span>
           </div>
 
-          {/* Stat chips — scrollable on mobile, centred on desktop */}
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:gap-2">
+          {/* Stat chips — hidden on mobile, visible from md and up */}
+          <div className="hidden min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] md:flex md:gap-2">
             <StatChip value={stats.total}          label="Total"       dot="bg-[#003b95]" bg="bg-blue-50/80"    text="text-[#003b95]" />
             <StatChip value={stats.new}            label="New"         dot="bg-teal-500"  bg="bg-teal-50/80"   text="text-teal-800" />
             <StatChip value={stats.in_progress}    label="In Progress" dot="bg-[#f4911e]" bg="bg-orange-50/80" text="text-orange-800" />

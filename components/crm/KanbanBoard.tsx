@@ -29,6 +29,7 @@ function deriveStats(g: LeadGroups): LeadStats {
 export default function KanbanBoard({ initialGroups, initialError = null }: KanbanBoardProps) {
   const [groups, setGroups] = useState<LeadGroups>(initialGroups);
   const stats = useMemo(() => deriveStats(groups), [groups]);
+  const [activeMobileStatus, setActiveMobileStatus] = useState<QueueStatus>(COLUMN_ORDER[0]);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [error, setError] = useState<string | null>(initialError);
   const [toast, setToast] = useState<string | null>(null);
@@ -123,8 +124,42 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
 
       <div className="flex-1 px-3 py-5 md:px-6 md:py-6">
         <div className="mx-auto max-w-[1600px]">
-          {/* Mobile: vertical stack; Desktop: 2-col → 4-col grid */}
-          <div className="flex flex-col gap-4 md:grid md:grid-cols-2 md:gap-5 xl:grid-cols-4">
+          {/* Mobile: fixed-width structured phase tabs */}
+          <div className="mb-3 md:hidden">
+            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
+              {COLUMN_ORDER.map((status: QueueStatus) => {
+                const isActive = activeMobileStatus === status;
+                const theme = COLUMN_THEMES[status];
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setActiveMobileStatus(status)}
+                    className={`flex h-11 w-full flex-col items-center justify-center rounded-xl px-1 text-center transition ${isActive
+                      ? "bg-rausch-navy text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+                      : "bg-zinc-50 text-zinc-700 hover:bg-zinc-100"}`}
+                  >
+                    <span className="text-[11px] font-semibold leading-tight">{theme.title}</span>
+                    <span className={`mt-0.5 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${isActive ? "bg-white/20 text-white" : `${theme.countBg} ${theme.countText}`}`}>
+                      {sortedGroups[status].length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-2">
+              <KanbanColumn
+                theme={COLUMN_THEMES[activeMobileStatus]}
+                status={activeMobileStatus}
+                leads={sortedGroups[activeMobileStatus]}
+                onCardClick={setSelectedLead}
+              />
+            </div>
+          </div>
+
+          {/* Desktop: 2-col -> 4-col grid */}
+          <div className="hidden md:grid md:grid-cols-2 md:gap-5 xl:grid-cols-4">
             {COLUMN_ORDER.map((status: QueueStatus) => (
               <KanbanColumn
                 key={status}
