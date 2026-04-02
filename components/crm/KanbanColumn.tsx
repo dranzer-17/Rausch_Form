@@ -1,4 +1,4 @@
-import { Inbox } from "lucide-react";
+import { Ellipsis, Inbox, Plus } from "lucide-react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import LeadCard from "@/components/crm/LeadCard";
@@ -20,20 +20,33 @@ export default function KanbanColumn({ theme, status, leads, onCardClick }: Kanb
   });
 
   return (
-    <section className={`flex flex-col overflow-hidden rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.07)] md:min-h-[420px]`}>
-      {/* Column header — accent bar top + white title row */}
-      <div className={`h-1 w-full ${theme.accentBar}`} aria-hidden />
-      <div className="flex items-center justify-between bg-white px-4 py-3 shadow-[0_1px_0_rgba(0,0,0,0.06)]">
-        <h2 className="text-sm font-bold tracking-tight text-zinc-800">{theme.title}</h2>
-        <span className={`inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-2 text-xs font-bold tabular-nums ${theme.countBg} ${theme.countText}`}>
-          {leads.length}
-        </span>
+    <section className="flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-[#edeef1] md:min-h-[520px]">
+      <div className="flex items-center justify-between px-3 pb-2 pt-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-400" aria-hidden>
+            ::
+          </span>
+          <h2 className={`rounded-md px-2 py-1 text-xs font-semibold ${theme.bandBg} ${theme.bandText}`}>
+            {theme.title}
+          </h2>
+          <span className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${theme.countBg} ${theme.countText}`}>
+            {leads.length}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1 text-slate-500">
+          <button type="button" className="inline-flex h-6 w-6 items-center justify-center rounded-md hover:bg-white/70" aria-label="Column menu">
+            <Ellipsis className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" className="inline-flex h-6 w-6 items-center justify-center rounded-md hover:bg-white/70" aria-label="Add item">
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
-      {/* Cards area */}
       <div
         ref={setNodeRef}
-        className={`flex flex-1 flex-col gap-2 p-2.5 transition ${theme.columnBg} ${isOver ? "ring-2 ring-rausch-navy/30" : ""}`}
+        className={`flex flex-1 flex-col gap-2.5 px-2.5 pb-2.5 transition ${theme.columnBg} ${isOver ? "ring-2 ring-slate-400/40" : ""}`}
       >
         <SortableContext
           items={leads.map((lead) => toLeadDndId(lead.id))}
@@ -50,9 +63,9 @@ export default function KanbanColumn({ theme, status, leads, onCardClick }: Kanb
               />
             ))
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-zinc-300">
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-slate-300">
               <Inbox className="h-7 w-7" strokeWidth={1.5} />
-              <p className="text-xs font-medium text-zinc-400">No leads</p>
+              <p className="text-xs font-medium text-slate-400">No leads</p>
             </div>
           )}
         </SortableContext>

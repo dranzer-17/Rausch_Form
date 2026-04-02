@@ -26,11 +26,11 @@ function LeadCardVisual({ lead, status, theme, className = "", onClick }: LeadCa
 
   return (
     <article
-      className={`group overflow-hidden rounded-xl border border-zinc-200/80 border-l-4 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06)] ${theme.cardBorder} ${className}`}
+      className={`group overflow-hidden rounded-lg border border-slate-100/90 bg-white shadow-[0_2px_6px_rgba(0,0,0,0.05)] transition-all duration-150 hover:shadow-[0_4px_12px_rgba(0,0,0,0.08)] ${theme.cardBorder} ${className}`}
       onClick={onClick}
     >
       {/* Service band - tinted header strip */}
-      <div className={`flex items-center justify-between px-3.5 py-1.5 ${theme.bandBg}`}>
+      <div className={`flex items-center justify-between border-b border-slate-100/50 px-4 py-2 ${theme.bandBg}`}>
         <span className={`text-[10px] font-bold uppercase tracking-[0.15em] ${theme.bandText}`}>
           {service}
         </span>
@@ -40,7 +40,7 @@ function LeadCardVisual({ lead, status, theme, className = "", onClick }: LeadCa
       </div>
 
       {/* Card body */}
-      <div className="px-3.5 py-2.5">
+      <div className="space-y-3 px-4 py-3">
         {/* Patient name */}
         <h3 className="text-sm font-bold leading-snug tracking-tight text-zinc-900 group-hover:text-[#003b95] transition-colors">
           {lead.full_name}
@@ -48,20 +48,20 @@ function LeadCardVisual({ lead, status, theme, className = "", onClick }: LeadCa
 
         {/* Email */}
         {lead.email ? (
-          <p className="mt-0.5 truncate text-[11px] text-zinc-400">{lead.email}</p>
+          <p className="mt-0.5 truncate text-xs text-slate-500">{lead.email}</p>
         ) : null}
 
         {/* Location + phone */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex flex-col gap-1.5 border-t border-slate-100/50 pt-2">
           {lead.preferred_location ? (
-            <span className="flex items-center gap-1 text-[11px] text-zinc-500">
-              <MapPin className="h-3 w-3 shrink-0 text-zinc-400" strokeWidth={2} />
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" strokeWidth={2} />
               {lead.preferred_location}
             </span>
           ) : null}
           {lead.phone ? (
-            <span className="flex items-center gap-1 text-[11px] text-zinc-500">
-              <Phone className="h-3 w-3 shrink-0 text-zinc-400" strokeWidth={2} />
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" strokeWidth={2} />
               {lead.phone}
             </span>
           ) : null}
@@ -69,14 +69,14 @@ function LeadCardVisual({ lead, status, theme, className = "", onClick }: LeadCa
 
         {/* Footer: call attempts / follow-up flag */}
         {(lead.call_attempts > 0 || status === "manual_follow_up") ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2 border-t border-slate-100/50 pt-2">
             {lead.call_attempts > 0 ? (
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${theme.badgeBg} ${theme.badgeText}`}>
+              <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold ${theme.badgeBg} ${theme.badgeText}`}>
                 {lead.call_attempts} call{lead.call_attempts > 1 ? "s" : ""}
               </span>
             ) : null}
             {status === "manual_follow_up" ? (
-              <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
+              <span className="inline-flex items-center rounded-full bg-rose-50/70 px-2.5 py-1 text-[10px] font-semibold text-rose-700 border border-rose-200/50">
                 ⚠ Manual action needed
               </span>
             ) : null}
@@ -117,7 +117,7 @@ export default function LeadCard({ lead, status, theme, onClick }: LeadCardProps
         lead={lead}
         status={status}
         theme={theme}
-        className="cursor-pointer transition duration-150 hover:-translate-y-px hover:shadow-[0_4px_14px_rgba(0,59,149,0.10)]"
+        className="cursor-pointer transition duration-150 hover:-translate-y-0.5 hover:shadow-[0_6px_16px_rgba(0,59,149,0.12)]"
         onClick={() => {
           if (!isDragging) onClick();
         }}
