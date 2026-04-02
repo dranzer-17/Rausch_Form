@@ -37,8 +37,6 @@ export default function LeadCard({ lead, status, theme, onClick }: LeadCardProps
       onClick={() => {
         if (!isDragging) onClick();
       }}
-      role="button"
-      tabIndex={0}
       {...attributes}
       {...listeners}
       onKeyDown={(e) => {
