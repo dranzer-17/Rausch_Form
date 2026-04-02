@@ -13,37 +13,23 @@ interface LeadCardProps {
   onClick: () => void;
 }
 
-export default function LeadCard({ lead, status, theme, onClick }: LeadCardProps) {
-  const service = lead.service_of_interest?.trim() || "General Inquiry";
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: toLeadDndId(lead.id),
-    data: {
-      type: "lead",
-      leadId: lead.id,
-      status,
-    },
-  });
+interface LeadCardVisualProps {
+  lead: Lead;
+  status: QueueStatus;
+  theme: ColumnTheme;
+  className?: string;
+  onClick?: () => void;
+}
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+function LeadCardVisual({ lead, status, theme, className = "", onClick }: LeadCardVisualProps) {
+  const service = lead.service_of_interest?.trim() || "General Inquiry";
 
   return (
     <article
-      ref={setNodeRef}
-      style={style}
-      className={`group cursor-pointer overflow-hidden rounded-xl border border-zinc-200/80 border-l-4 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition duration-150 hover:shadow-[0_4px_14px_rgba(0,59,149,0.10)] hover:-translate-y-px ${theme.cardBorder} ${isDragging ? "opacity-55" : ""}`}
-      onClick={() => {
-        if (!isDragging) onClick();
-      }}
-      {...attributes}
-      {...listeners}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); }
-      }}
+      className={`group overflow-hidden rounded-xl border border-zinc-200/80 border-l-4 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06)] ${theme.cardBorder} ${className}`}
+      onClick={onClick}
     >
-      {/* Service band — tinted header strip */}
+      {/* Service band - tinted header strip */}
       <div className={`flex items-center justify-between px-3.5 py-1.5 ${theme.bandBg}`}>
         <span className={`text-[10px] font-bold uppercase tracking-[0.15em] ${theme.bandText}`}>
           {service}
@@ -98,5 +84,61 @@ export default function LeadCard({ lead, status, theme, onClick }: LeadCardProps
         ) : null}
       </div>
     </article>
+  );
+}
+
+export default function LeadCard({ lead, status, theme, onClick }: LeadCardProps) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: toLeadDndId(lead.id),
+    data: {
+      type: "lead",
+      leadId: lead.id,
+      status,
+    },
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={isDragging ? "opacity-25" : ""}
+      {...attributes}
+      {...listeners}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); }
+      }}
+    >
+      <LeadCardVisual
+        lead={lead}
+        status={status}
+        theme={theme}
+        className="cursor-pointer transition duration-150 hover:-translate-y-px hover:shadow-[0_4px_14px_rgba(0,59,149,0.10)]"
+        onClick={() => {
+          if (!isDragging) onClick();
+        }}
+      />
+    </div>
+  );
+}
+
+interface LeadCardOverlayProps {
+  lead: Lead;
+  status: QueueStatus;
+  theme: ColumnTheme;
+}
+
+export function LeadCardOverlay({ lead, status, theme }: LeadCardOverlayProps) {
+  return (
+    <LeadCardVisual
+      lead={lead}
+      status={status}
+      theme={theme}
+      className="w-[310px] max-w-[80vw] cursor-grabbing opacity-95 shadow-[0_18px_42px_rgba(0,35,89,0.28)]"
+    />
   );
 }

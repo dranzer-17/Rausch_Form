@@ -1,24 +1,31 @@
 "use client";
 
 import {
+  closestCenter,
   DndContext,
+  DragCancelEvent,
   DragEndEvent,
+  DragOverlay,
+  DragOverEvent,
+  DragStartEvent,
   PointerSensor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
+import { arrayMove } from "@dnd-kit/sortable";
 import { useEffect, useMemo, useRef, useState } from "react";
 import CrmTopBar from "@/components/crm/CrmTopBar";
 import KanbanColumn from "@/components/crm/KanbanColumn";
 import {
   DND_COLUMN_PREFIX,
+  DND_LEAD_PREFIX,
   fromLeadDndId,
-  moveLeadToStatus,
   reconcileWithPendingMoves,
-  upsertLeadIntoStatus,
+  findLeadStatus,
 } from "@/components/crm/dnd-utils";
 import LeadDetailModal from "@/components/crm/LeadDetailModal";
 import { COLUMN_ORDER, COLUMN_THEMES } from "@/components/crm/column-themes";
+import { LeadCardOverlay } from "@/components/crm/LeadCard";
 import { Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
 
 interface KanbanBoardProps {
@@ -66,6 +73,46 @@ function getTargetStatus(event: DragEndEvent): QueueStatus | null {
   return null;
 }
 
+function findLeadById(groups: LeadGroups, leadId: string): Lead | null {
+  for (const status of COLUMN_ORDER) {
+    const found = groups[status].find((lead) => lead.id === leadId);
+    if (found) return found;
+  }
+
+  return null;
+}
+
+function resolveStatusFromDndId(groups: LeadGroups, dndId: string): QueueStatus | null {
+  if (dndId.startsWith(DND_COLUMN_PREFIX)) {
+    return dndId.slice(DND_COLUMN_PREFIX.length) as QueueStatus;
+  }
+
+  if (dndId.startsWith(DND_LEAD_PREFIX)) {
+    return findLeadStatus(groups, fromLeadDndId(dndId));
+  }
+
+  return null;
+}
+
+function mergeUpdatedLead(groups: LeadGroups, updatedLead: Lead, status: QueueStatus): LeadGroups {
+  let wasUpdated = false;
+  const next = { ...groups };
+
+  for (const column of COLUMN_ORDER) {
+    next[column] = groups[column].map((lead) => {
+      if (lead.id !== updatedLead.id) return lead;
+      wasUpdated = true;
+      return { ...lead, ...updatedLead, queue_status: status };
+    });
+  }
+
+  if (!wasUpdated) {
+    next[status] = [{ ...updatedLead, queue_status: status }, ...next[status]];
+  }
+
+  return next;
+}
+
 export default function KanbanBoard({ initialGroups, initialError = null }: KanbanBoardProps) {
   const [groups, setGroups] = useState<LeadGroups>(initialGroups);
   const stats = useMemo(() => deriveStats(groups), [groups]);
@@ -75,19 +122,10 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
   const [toast, setToast] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [activeLeadId, setActiveLeadId] = useState<string | null>(null);
   const pendingMovesRef = useRef<Map<string, QueueStatus>>(new Map());
+  const dragStartGroupsRef = useRef<LeadGroups | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-
-  const sortedGroups = useMemo<LeadGroups>(() => {
-    const sort = (items: Lead[]) =>
-      [...items].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    return {
-      new: sort(groups.new),
-      in_progress: sort(groups.in_progress),
-      complete: sort(groups.complete),
-      manual_follow_up: sort(groups.manual_follow_up),
-    };
-  }, [groups]);
 
   const refreshData = async (manual = false) => {
     if (manual) setIsRefreshing(true);
@@ -118,34 +156,129 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     return () => clearTimeout(t);
   }, [toast]);
 
+  const handleDragStart = (event: DragStartEvent) => {
+    const activeId = String(event.active.id);
+    if (!activeId.startsWith(DND_LEAD_PREFIX)) return;
+
+    setActiveLeadId(fromLeadDndId(activeId));
+    dragStartGroupsRef.current = groups;
+  };
+
+  const handleDragCancel = (_event: DragCancelEvent) => {
+    if (dragStartGroupsRef.current) {
+      setGroups(dragStartGroupsRef.current);
+    }
+    dragStartGroupsRef.current = null;
+    setActiveLeadId(null);
+  };
+
+  const handleDragOver = (event: DragOverEvent) => {
+    const over = event.over;
+    if (!over) return;
+
+    const activeId = String(event.active.id);
+    if (!activeId.startsWith(DND_LEAD_PREFIX)) return;
+
+    const draggedLeadId = fromLeadDndId(activeId);
+    const overId = String(over.id);
+
+    setGroups((current) => {
+      const sourceStatus = findLeadStatus(current, draggedLeadId);
+      const targetStatus = resolveStatusFromDndId(current, overId);
+      if (!sourceStatus || !targetStatus) return current;
+
+      const sourceItems = current[sourceStatus];
+      const sourceIndex = sourceItems.findIndex((lead) => lead.id === draggedLeadId);
+      if (sourceIndex < 0) return current;
+
+      if (sourceStatus === targetStatus) {
+        if (!overId.startsWith(DND_LEAD_PREFIX)) return current;
+
+        const overLeadId = fromLeadDndId(overId);
+        const overIndex = sourceItems.findIndex((lead) => lead.id === overLeadId);
+        if (overIndex < 0 || overLeadId === draggedLeadId || sourceIndex === overIndex) return current;
+
+        return {
+          ...current,
+          [sourceStatus]: arrayMove(sourceItems, sourceIndex, overIndex),
+        };
+      }
+
+      const draggedLead = sourceItems[sourceIndex];
+      const sourceNext = sourceItems.filter((lead) => lead.id !== draggedLeadId);
+      const targetItems = current[targetStatus];
+      const overLeadId = overId.startsWith(DND_LEAD_PREFIX) ? fromLeadDndId(overId) : null;
+
+      let insertIndex = targetItems.length;
+      if (overLeadId) {
+        const overIndex = targetItems.findIndex((lead) => lead.id === overLeadId);
+        if (overIndex >= 0) {
+          const isBelowOverItem =
+            event.active.rect.current.translated != null &&
+            event.active.rect.current.translated.top > over.rect.top + over.rect.height / 2;
+          insertIndex = overIndex + (isBelowOverItem ? 1 : 0);
+        }
+      }
+
+      const targetNext = [...targetItems];
+      targetNext.splice(insertIndex, 0, {
+        ...draggedLead,
+        queue_status: targetStatus,
+        updated_at: new Date().toISOString(),
+      });
+
+      return {
+        ...current,
+        [sourceStatus]: sourceNext,
+        [targetStatus]: targetNext,
+      };
+    });
+  };
+
   const handleDragEnd = async (event: DragEndEvent) => {
-    if (!event.over) return;
+    const initialGroups = dragStartGroupsRef.current;
+    const activeId = String(event.active.id);
+    const leadId = activeId.startsWith(DND_LEAD_PREFIX) ? fromLeadDndId(activeId) : null;
+    const fallbackTarget = getTargetStatus(event);
 
-    const leadId = fromLeadDndId(String(event.active.id));
-    const sourceStatus = (event.active.data.current as { status?: QueueStatus } | undefined)?.status;
-    const targetStatus = getTargetStatus(event);
+    dragStartGroupsRef.current = null;
+    setActiveLeadId(null);
 
-    if (!leadId || !sourceStatus || !targetStatus || sourceStatus === targetStatus) return;
+    if (!leadId || !initialGroups) return;
 
-    const previousGroups = groups;
-    const moved = moveLeadToStatus(groups, leadId, targetStatus);
-    if (!moved) return;
+    if (!event.over) {
+      setGroups(initialGroups);
+      return;
+    }
+
+    const sourceStatus = findLeadStatus(initialGroups, leadId);
+    const targetStatus =
+      resolveStatusFromDndId(groups, String(event.over.id)) ?? fallbackTarget;
+
+    if (!sourceStatus || !targetStatus) {
+      setGroups(initialGroups);
+      return;
+    }
+
+    if (sourceStatus === targetStatus) return;
 
     pendingMovesRef.current.set(leadId, targetStatus);
-    setGroups(moved.nextGroups);
     setError(null);
 
     try {
       const updated = await updateLeadStatusRequest(leadId, targetStatus);
       pendingMovesRef.current.delete(leadId);
-      setGroups((current) => upsertLeadIntoStatus(current, updated, targetStatus));
+      setGroups((current) => mergeUpdatedLead(current, updated, targetStatus));
       setToast(`Lead moved to ${COLUMN_THEMES[targetStatus].title}.`);
     } catch {
       pendingMovesRef.current.delete(leadId);
-      setGroups(previousGroups);
+      setGroups(initialGroups);
       setError("Status update failed. Move was rolled back.");
     }
   };
+
+  const activeLead = activeLeadId ? findLeadById(groups, activeLeadId) : null;
+  const activeLeadStatus = activeLeadId ? findLeadStatus(groups, activeLeadId) : null;
 
   const markComplete = async (notes: string) => {
     if (!selectedLead || selectedLead.queue_status !== "manual_follow_up") return;
@@ -198,7 +331,11 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       ) : null}
 
       <DndContext
+        collisionDetection={closestCenter}
         sensors={sensors}
+        onDragStart={handleDragStart}
+        onDragCancel={handleDragCancel}
+        onDragOver={handleDragOver}
         onDragEnd={(event) => {
           void handleDragEnd(event);
         }}
@@ -210,7 +347,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
               <KanbanColumn
                 theme={COLUMN_THEMES[activeMobileStatus]}
                 status={activeMobileStatus}
-                leads={sortedGroups[activeMobileStatus]}
+                leads={groups[activeMobileStatus]}
                 onCardClick={setSelectedLead}
               />
             </div>
@@ -222,7 +359,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
                   key={status}
                   theme={COLUMN_THEMES[status]}
                   status={status}
-                  leads={sortedGroups[status]}
+                  leads={groups[status]}
                   onCardClick={setSelectedLead}
                 />
               ))}
@@ -230,6 +367,16 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
           </div>
 
         </div>
+
+        <DragOverlay dropAnimation={null}>
+          {activeLead && activeLeadStatus ? (
+            <LeadCardOverlay
+              lead={activeLead}
+              status={activeLeadStatus}
+              theme={COLUMN_THEMES[activeLeadStatus]}
+            />
+          ) : null}
+        </DragOverlay>
       </DndContext>
 
       {/* Mobile: fixed bottom phase tabs */}
@@ -250,7 +397,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
                 >
                   <span className="text-[11px] font-semibold leading-tight">{theme.title}</span>
                   <span className={`mt-0.5 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${isActive ? "bg-white/20 text-white" : `${theme.countBg} ${theme.countText}`}`}>
-                    {sortedGroups[status].length}
+                    {groups[status].length}
                   </span>
                 </button>
               );
