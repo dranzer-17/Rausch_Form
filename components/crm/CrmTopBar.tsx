@@ -1,6 +1,11 @@
+"use client";
+
 import Image from "next/image";
-import { CalendarDays, Loader2, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { CalendarDays, Loader2, LogOut, RefreshCw } from "lucide-react";
 import type { LeadStats } from "@/types/lead";
+import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 const LOGO = "https://rauschpt.net/wp-content/uploads/2025/02/logo.png";
 
@@ -11,6 +16,21 @@ interface CrmTopBarProps {
 }
 
 export default function CrmTopBar({ stats, isRefreshing, onRefresh }: CrmTopBarProps) {
+  const router = useRouter();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      const supabase = getSupabaseBrowserClient();
+      await supabase.auth.signOut();
+    } finally {
+      router.replace("/auth/login");
+      router.refresh();
+      setIsLoggingOut(false);
+    }
+  };
+
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-[#f3f4f6]/95 backdrop-blur">
       <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-3 md:px-6">
@@ -46,6 +66,16 @@ export default function CrmTopBar({ stats, isRefreshing, onRefresh }: CrmTopBarP
             {isRefreshing
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
               : <RefreshCw className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={isLoggingOut}
+            aria-label="Logout"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-white px-2.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            {isLoggingOut ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
+            Logout
           </button>
           <a
             href="https://rauschpt.net/"

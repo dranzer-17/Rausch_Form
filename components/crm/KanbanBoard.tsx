@@ -122,6 +122,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
   const [toast, setToast] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSavingNotes, setIsSavingNotes] = useState(false);
   const [activeLeadId, setActiveLeadId] = useState<string | null>(null);
   const pendingMovesRef = useRef<Map<string, QueueStatus>>(new Map());
   const dragStartGroupsRef = useRef<LeadGroups | null>(null);
@@ -311,6 +312,43 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     }
   };
 
+  const saveLeadNotes = async (notes: string) => {
+    if (!selectedLead) return;
+
+    const previousLead = selectedLead;
+    const optimisticLead: Lead = {
+      ...selectedLead,
+      notes,
+      updated_at: new Date().toISOString(),
+    };
+
+    setIsSavingNotes(true);
+    setSelectedLead(optimisticLead);
+    setGroups((current) => mergeUpdatedLead(current, optimisticLead, optimisticLead.queue_status));
+
+    try {
+      const res = await fetch(`/api/leads/${selectedLead.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes }),
+      });
+
+      if (!res.ok) throw new Error("Notes update failed");
+
+      const updated = (await res.json()) as Lead;
+      setSelectedLead(updated);
+      setGroups((current) => mergeUpdatedLead(current, updated, updated.queue_status));
+      setToast("Notes saved.");
+      setError(null);
+    } catch {
+      setSelectedLead(previousLead);
+      setGroups((current) => mergeUpdatedLead(current, previousLead, previousLead.queue_status));
+      setError("Unable to save notes. Please retry.");
+    } finally {
+      setIsSavingNotes(false);
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-[#f0f4f8]">
       <CrmTopBar stats={stats} isRefreshing={isRefreshing} onRefresh={() => refreshData(true)} />
@@ -410,6 +448,8 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         <LeadDetailModal
           lead={selectedLead}
           onClose={() => setSelectedLead(null)}
+          onSaveNotes={saveLeadNotes}
+          isSavingNotes={isSavingNotes}
           onCompleteManualLead={markComplete}
           isSaving={isSaving}
         />
