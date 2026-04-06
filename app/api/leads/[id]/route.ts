@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { patchLead } from "@/lib/leads";
+import { getAuthenticatedUser } from "@/lib/supabase-auth";
 import { QueueStatus } from "@/types/lead";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,11 @@ export async function PATCH(
   { params }: { params: { id: string } },
 ) {
   try {
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const body = (await request.json()) as {
       queue_status?: QueueStatus;
       notes?: string | null;

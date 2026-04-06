@@ -8,6 +8,8 @@ import { Lead, QueueStatus } from "@/types/lead";
 interface LeadDetailModalProps {
   lead: Lead;
   onClose: () => void;
+  onSaveNotes: (notes: string) => Promise<void>;
+  isSavingNotes: boolean;
   onCompleteManualLead: (notes: string) => Promise<void>;
   isSaving: boolean;
 }
@@ -26,7 +28,14 @@ const statusStyle: Record<QueueStatus, string> = {
   manual_follow_up: "bg-amber-100 text-amber-800",
 };
 
-export default function LeadDetailModal({ lead, onClose, onCompleteManualLead, isSaving }: LeadDetailModalProps) {
+export default function LeadDetailModal({
+  lead,
+  onClose,
+  onSaveNotes,
+  isSavingNotes,
+  onCompleteManualLead,
+  isSaving,
+}: LeadDetailModalProps) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-rausch-navy/40 p-4 backdrop-blur-sm"
@@ -82,8 +91,14 @@ export default function LeadDetailModal({ lead, onClose, onCompleteManualLead, i
         {/* Notes */}
         <section className="mt-4">
           <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">Notes</h3>
-          <div className="mt-2 rounded-xl border border-zinc-100 bg-slate-50 p-3 text-sm text-zinc-600">
-            {lead.notes?.trim() || "No notes yet."}
+          <div className="mt-3">
+            <NoteForm
+              initialNotes={lead.notes}
+              onSubmit={onSaveNotes}
+              isSaving={isSavingNotes}
+              submitLabel="Save Notes"
+              placeholder="Add or update notes for this lead..."
+            />
           </div>
         </section>
 

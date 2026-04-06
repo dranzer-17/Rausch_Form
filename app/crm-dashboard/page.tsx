@@ -1,6 +1,8 @@
 import { Metadata } from "next";
+import { redirect } from "next/navigation";
 import KanbanBoard from "@/components/crm/KanbanBoard";
 import { fetchLeadGroups } from "@/lib/leads";
+import { getAuthenticatedUser } from "@/lib/supabase-auth";
 import { LeadGroups } from "@/types/lead";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +16,11 @@ export const metadata: Metadata = {
 const FALLBACK: LeadGroups = { new: [], in_progress: [], complete: [], manual_follow_up: [] };
 
 export default async function CrmDashboardPage() {
+  const user = await getAuthenticatedUser();
+  if (!user) {
+    redirect("/auth/login?next=/crm-dashboard");
+  }
+
   let initialGroups = FALLBACK;
   let initialError: string | null = null;
 
