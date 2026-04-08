@@ -1,18 +1,22 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { fetchLeadGroups } from "@/lib/leads";
+import { CallDirection } from "@/types/lead";
 import { getAuthenticatedUser } from "@/lib/supabase-auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const user = await getAuthenticatedUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const grouped = await fetchLeadGroups();
+    const directionParam = request.nextUrl.searchParams.get("direction");
+    const direction: CallDirection = directionParam === "inbound" ? "inbound" : "outbound";
+
+    const grouped = await fetchLeadGroups(direction);
     return NextResponse.json(grouped, {
       headers: { "Cache-Control": "no-store, no-cache, must-revalidate" },
     });

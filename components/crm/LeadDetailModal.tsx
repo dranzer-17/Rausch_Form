@@ -12,6 +12,8 @@ interface LeadDetailModalProps {
   isSavingNotes: boolean;
   onCompleteManualLead: (notes: string) => Promise<void>;
   isSaving: boolean;
+  readOnly?: boolean;
+  notesReadOnly?: boolean;
 }
 
 const statusLabel: Record<QueueStatus, string> = {
@@ -35,7 +37,10 @@ export default function LeadDetailModal({
   isSavingNotes,
   onCompleteManualLead,
   isSaving,
+  readOnly = false,
+  notesReadOnly,
 }: LeadDetailModalProps) {
+  const isNotesReadOnly = notesReadOnly ?? readOnly;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-rausch-navy/40 p-4 backdrop-blur-sm"
@@ -92,18 +97,24 @@ export default function LeadDetailModal({
         <section className="mt-4">
           <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">Notes</h3>
           <div className="mt-3">
-            <NoteForm
-              initialNotes={lead.notes}
-              onSubmit={onSaveNotes}
-              isSaving={isSavingNotes}
-              submitLabel="Save Notes"
-              placeholder="Add or update notes for this lead..."
-            />
+            {isNotesReadOnly ? (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-600">
+                {lead.notes || "No notes available."}
+              </div>
+            ) : (
+              <NoteForm
+                initialNotes={lead.notes}
+                onSubmit={onSaveNotes}
+                isSaving={isSavingNotes}
+                submitLabel="Save Notes"
+                placeholder="Add or update notes for this lead..."
+              />
+            )}
           </div>
         </section>
 
         {/* Manual follow-up action */}
-        {lead.queue_status === "manual_follow_up" ? (
+        {lead.queue_status === "manual_follow_up" && !readOnly ? (
           <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
             <h3 className="text-sm font-semibold text-amber-900">Complete this Follow-Up</h3>
             <p className="mt-1 text-xs text-amber-700">Add any notes, then mark the lead as complete.</p>
@@ -111,6 +122,10 @@ export default function LeadDetailModal({
               <NoteForm initialNotes={lead.notes} onSubmit={onCompleteManualLead} isSaving={isSaving} />
             </div>
           </section>
+        ) : null}
+
+        {readOnly ? (
+          <p className="mt-4 text-xs text-zinc-500">Inbound call — drag to move between columns or add notes below.</p>
         ) : null}
       </div>
     </div>

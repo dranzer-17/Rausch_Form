@@ -1,5 +1,7 @@
 export type QueueStatus = "new" | "in_progress" | "complete" | "manual_follow_up";
 
+export type CallDirection = "outbound" | "inbound";
+
 export interface Lead {
   id: string;
   full_name: string;
