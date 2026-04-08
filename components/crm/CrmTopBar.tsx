@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarDays, Loader2, LogOut, RefreshCw } from "lucide-react";
-import type { LeadStats } from "@/types/lead";
+import type { CallDirection, LeadStats } from "@/types/lead";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 const LOGO = "https://rauschpt.net/wp-content/uploads/2025/02/logo.png";
@@ -13,9 +13,17 @@ interface CrmTopBarProps {
   stats: LeadStats;
   isRefreshing: boolean;
   onRefresh: () => void;
+  direction: CallDirection;
+  onDirectionChange: (direction: CallDirection) => void;
 }
 
-export default function CrmTopBar({ stats, isRefreshing, onRefresh }: CrmTopBarProps) {
+export default function CrmTopBar({
+  stats,
+  isRefreshing,
+  onRefresh,
+  direction,
+  onDirectionChange,
+}: CrmTopBarProps) {
   const router = useRouter();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -56,6 +64,30 @@ export default function CrmTopBar({ stats, isRefreshing, onRefresh }: CrmTopBarP
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => onDirectionChange("outbound")}
+              className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
+                direction === "outbound"
+                  ? "bg-slate-700 text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Outbound
+            </button>
+            <button
+              type="button"
+              onClick={() => onDirectionChange("inbound")}
+              className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
+                direction === "inbound"
+                  ? "bg-slate-700 text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Inbound
+            </button>
+          </div>
           <button
             type="button"
             onClick={onRefresh}

@@ -26,7 +26,7 @@ import {
 import LeadDetailModal from "@/components/crm/LeadDetailModal";
 import { COLUMN_ORDER, COLUMN_THEMES } from "@/components/crm/column-themes";
 import { LeadCardOverlay } from "@/components/crm/LeadCard";
-import { Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
+import { CallDirection, Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
 
 interface KanbanBoardProps {
   initialGroups: LeadGroups;
@@ -47,11 +47,20 @@ function deriveStats(g: LeadGroups): LeadStats {
   };
 }
 
-async function updateLeadStatusRequest(id: string, status: QueueStatus): Promise<Lead> {
+async function updateLeadStatusRequest(
+  id: string,
+  status: QueueStatus,
+  direction: CallDirection,
+): Promise<Lead> {
+  const body =
+    direction === "inbound"
+      ? { queue_status: status, table: "inbound_calls" as const }
+      : { queue_status: status };
+
   const res = await fetch(`/api/leads/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ queue_status: status }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {
@@ -115,6 +124,7 @@ function mergeUpdatedLead(groups: LeadGroups, updatedLead: Lead, status: QueueSt
 
 export default function KanbanBoard({ initialGroups, initialError = null }: KanbanBoardProps) {
   const [groups, setGroups] = useState<LeadGroups>(initialGroups);
+  const [direction, setDirection] = useState<CallDirection>("outbound");
   const stats = useMemo(() => deriveStats(groups), [groups]);
   const [activeMobileStatus, setActiveMobileStatus] = useState<QueueStatus>(COLUMN_ORDER[0]);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
@@ -127,12 +137,15 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
   const pendingMovesRef = useRef<Map<string, QueueStatus>>(new Map());
   const dragStartGroupsRef = useRef<LeadGroups | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const visibleColumnOrder: QueueStatus[] = direction === "inbound"
+    ? ["manual_follow_up", "complete"]
+    : COLUMN_ORDER;
 
   const refreshData = async (manual = false) => {
     if (manual) setIsRefreshing(true);
     try {
       const bust = `?t=${Date.now()}`;
-      const res = await fetch(`/api/leads${bust}`, { cache: "no-store" });
+      const res = await fetch(`/api/leads${bust}&direction=${direction}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Fetch failed");
       const incoming = (await res.json()) as LeadGroups;
       setGroups((current) => reconcileWithPendingMoves(current, incoming, pendingMovesRef.current));
@@ -144,12 +157,18 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     }
   };
 
-  // Immediate mount fetch + 30s interval
-  useEffect(() => { refreshData(false).catch(console.error); }, []);
+  // Immediate mount fetch + on direction change
+  useEffect(() => {
+    setSelectedLead(null);
+    setError(null);
+    setActiveMobileStatus(direction === "inbound" ? "manual_follow_up" : COLUMN_ORDER[0]);
+    refreshData(false).catch(console.error);
+  }, [direction]);
+
   useEffect(() => {
     const id = setInterval(() => refreshData(false).catch(console.error), 30000);
     return () => clearInterval(id);
-  }, []);
+  }, [direction]);
 
   useEffect(() => {
     if (!toast) return;
@@ -267,10 +286,10 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     setError(null);
 
     try {
-      const updated = await updateLeadStatusRequest(leadId, targetStatus);
+      const updated = await updateLeadStatusRequest(leadId, targetStatus, direction);
       pendingMovesRef.current.delete(leadId);
       setGroups((current) => mergeUpdatedLead(current, updated, targetStatus));
-      setToast(`Lead moved to ${COLUMN_THEMES[targetStatus].title}.`);
+      setToast(`Moved to ${COLUMN_THEMES[targetStatus].title}.`);
     } catch {
       pendingMovesRef.current.delete(leadId);
       setGroups(initialGroups);
@@ -293,14 +312,18 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       complete: [optimistic, ...cur.complete],
     }));
     try {
+      const body =
+        direction === "inbound"
+          ? { queue_status: "complete" as const, notes, table: "inbound_calls" as const }
+          : { queue_status: "complete" as const, notes };
       const res = await fetch(`/api/leads/${selectedLead.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ queue_status: "complete", notes }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error("Update failed");
       pendingMovesRef.current.delete(selectedLead.id);
-      setToast("Lead marked as complete.");
+      setToast("Marked as complete.");
       setSelectedLead(null);
       await refreshData(false);
     } catch {
@@ -327,10 +350,15 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     setGroups((current) => mergeUpdatedLead(current, optimisticLead, optimisticLead.queue_status));
 
     try {
+      const body =
+        direction === "inbound"
+          ? { notes, table: "inbound_calls" as const }
+          : { notes };
+
       const res = await fetch(`/api/leads/${selectedLead.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notes }),
+        body: JSON.stringify(body),
       });
 
       if (!res.ok) throw new Error("Notes update failed");
@@ -351,7 +379,13 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
 
   return (
     <div className="flex min-h-screen flex-col bg-[#f0f4f8]">
-      <CrmTopBar stats={stats} isRefreshing={isRefreshing} onRefresh={() => refreshData(true)} />
+      <CrmTopBar
+        stats={stats}
+        isRefreshing={isRefreshing}
+        onRefresh={() => refreshData(true)}
+        direction={direction}
+        onDirectionChange={setDirection}
+      />
 
       {error ? (
         <div className="mx-4 mt-4 rounded-xl border border-orange-200 bg-white px-4 py-3 text-sm text-zinc-800 md:mx-6">
@@ -374,9 +408,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         onDragStart={handleDragStart}
         onDragCancel={handleDragCancel}
         onDragOver={handleDragOver}
-        onDragEnd={(event) => {
-          void handleDragEnd(event);
-        }}
+        onDragEnd={(event) => { void handleDragEnd(event); }}
       >
         <div className="flex-1 px-3 py-5 pb-24 md:px-6 md:py-6 md:pb-6">
           <div className="mx-auto max-w-[1600px]">
@@ -392,7 +424,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
 
             {/* Desktop: 2-col -> 4-col grid */}
             <div className="hidden md:grid md:grid-cols-2 md:gap-5 xl:grid-cols-4">
-              {COLUMN_ORDER.map((status: QueueStatus) => (
+              {visibleColumnOrder.map((status: QueueStatus) => (
                 <KanbanColumn
                   key={status}
                   theme={COLUMN_THEMES[status]}
@@ -420,8 +452,8 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       {/* Mobile: fixed bottom phase tabs */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/90 bg-white/95 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
         <div className="mx-auto max-w-[1600px]">
-          <div className="grid grid-cols-4 gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)]">
-            {COLUMN_ORDER.map((status: QueueStatus) => {
+          <div className={`grid gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)] ${direction === "inbound" ? "grid-cols-2" : "grid-cols-4"}`}>
+            {visibleColumnOrder.map((status: QueueStatus) => {
               const isActive = activeMobileStatus === status;
               const theme = COLUMN_THEMES[status];
               return (
@@ -452,6 +484,8 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
           isSavingNotes={isSavingNotes}
           onCompleteManualLead={markComplete}
           isSaving={isSaving}
+          readOnly={direction === "inbound"}
+          notesReadOnly={false}
         />
       ) : null}
 

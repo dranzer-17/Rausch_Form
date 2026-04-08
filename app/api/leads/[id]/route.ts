@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { patchLead } from "@/lib/leads";
+import { patchLead, patchInboundCall } from "@/lib/leads";
 import { getAuthenticatedUser } from "@/lib/supabase-auth";
 import { QueueStatus } from "@/types/lead";
 
@@ -20,7 +20,16 @@ export async function PATCH(
     const body = (await request.json()) as {
       queue_status?: QueueStatus;
       notes?: string | null;
+      table?: "inbound_calls" | "leads";
     };
+
+    if (body.table === "inbound_calls") {
+      const updated = await patchInboundCall(params.id, {
+        notes: body.notes,
+        crm_status: body.queue_status,
+      });
+      return NextResponse.json(updated);
+    }
 
     if (body.queue_status && !VALID_STATUSES.includes(body.queue_status)) {
       return NextResponse.json({ error: "Invalid queue status." }, { status: 400 });
