@@ -53,9 +53,9 @@ export default function CrmTopBar({
 
           <div className="hidden items-center gap-1.5 md:flex">
             <StatChip value={stats.new} label="New" />
-            <StatChip value={stats.in_progress} label="Discovery" />
-            <StatChip value={stats.manual_follow_up} label="Demo" />
-            <StatChip value={stats.complete} label="Won" />
+            <StatChip value={stats.in_progress} label={direction === "outreach" ? "In Progress" : "Discovery"} />
+            {direction !== "outreach" ? <StatChip value={stats.manual_follow_up} label="Demo" /> : null}
+            <StatChip value={stats.complete} label={direction === "outreach" ? "Complete" : "Won"} />
             <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] text-slate-500 ring-1 ring-slate-200">
               <CalendarDays className="h-3 w-3" strokeWidth={2} />
               {stats.today} today
@@ -86,6 +86,17 @@ export default function CrmTopBar({
               }`}
             >
               Inbound
+            </button>
+            <button
+              type="button"
+              onClick={() => onDirectionChange("outreach")}
+              className={`rounded px-2.5 py-1 text-[11px] font-semibold transition ${
+                direction === "outreach"
+                  ? "bg-slate-700 text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Outreach
             </button>
           </div>
           <button

@@ -24,6 +24,7 @@ import {
   findLeadStatus,
 } from "@/components/crm/dnd-utils";
 import LeadDetailModal from "@/components/crm/LeadDetailModal";
+import OutreachBoard from "@/components/crm/OutreachBoard";
 import { COLUMN_ORDER, COLUMN_THEMES } from "@/components/crm/column-themes";
 import { LeadCardOverlay } from "@/components/crm/LeadCard";
 import { CallDirection, Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
@@ -376,6 +377,15 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       setIsSavingNotes(false);
     }
   };
+
+  if (direction === "outreach") {
+    return (
+      <OutreachBoard
+        direction={direction}
+        onDirectionChange={setDirection}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#f0f4f8]">
