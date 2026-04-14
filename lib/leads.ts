@@ -18,6 +18,11 @@ function getSupabase() {
 const QUEUE_STATUSES: QueueStatus[] = ["new", "in_progress", "complete", "manual_follow_up"];
 
 function mapLead(row: Record<string, unknown>): Lead {
+  const notes =
+    (row.notes as string | null) ??
+    (row.callback_notes as string | null) ??
+    null;
+
   return {
     id: String(row.id),
     full_name: String(row.full_name ?? ""),
@@ -29,7 +34,7 @@ function mapLead(row: Record<string, unknown>): Lead {
     queue_status: String(row.queue_status) as QueueStatus,
     call_attempts: Number(row.call_attempts ?? 0),
     last_called_at: (row.last_called_at as string | null) ?? null,
-    notes: (row.notes as string | null) ?? null,
+    notes,
     created_at: String(row.created_at ?? ""),
     updated_at: String(row.updated_at ?? ""),
   };
@@ -71,7 +76,7 @@ export async function fetchLeadGroups(direction: CallDirection = "outbound"): Pr
     : supabase
       .from("leads")
       .select(
-        "id,full_name,email,phone,service_of_interest,preferred_location,source_campaign,queue_status,call_attempts,last_called_at,notes,created_at,updated_at",
+        "id,full_name,email,phone,service_of_interest,preferred_location,source_campaign,queue_status,call_attempts,last_called_at,notes,callback_notes,created_at,updated_at",
       )
       .order("created_at", { ascending: false });
 
@@ -98,7 +103,7 @@ export async function patchLead(
     .update({ ...payload, updated_at: new Date().toISOString() })
     .eq("id", id)
     .select(
-      "id,full_name,email,phone,service_of_interest,preferred_location,source_campaign,queue_status,call_attempts,last_called_at,notes,created_at,updated_at",
+      "id,full_name,email,phone,service_of_interest,preferred_location,source_campaign,queue_status,call_attempts,last_called_at,notes,callback_notes,created_at,updated_at",
     )
     .single();
 
