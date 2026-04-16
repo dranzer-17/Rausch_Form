@@ -3,6 +3,13 @@
 import { useState } from "react";
 import { PREFERRED_LOCATIONS, SERVICE_OPTIONS } from "@/lib/inquiry-schema";
 
+function sanitizePhoneInput(value: string) {
+  const cleaned = value.replace(/[^\d+]/g, "");
+  const hasLeadingPlus = cleaned.startsWith("+");
+  const digitsOnly = cleaned.replace(/\+/g, "");
+  return hasLeadingPlus ? `+${digitsOnly}` : digitsOnly;
+}
+
 export default function InquiryForm() {
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [message, setMessage] = useState<string | null>(null);
@@ -18,7 +25,7 @@ export default function InquiryForm() {
     const payload = {
       full_name: String(fd.get("full_name") ?? ""),
       email: String(fd.get("email") ?? ""),
-      phone: String(fd.get("phone") ?? ""),
+      phone: sanitizePhoneInput(String(fd.get("phone") ?? "")),
       service_of_interest: String(fd.get("service_of_interest") ?? ""),
       preferred_location: String(fd.get("preferred_location") ?? ""),
       source_campaign: String(fd.get("source_campaign") ?? ""),
@@ -117,8 +124,14 @@ export default function InquiryForm() {
               type="tel"
               required
               autoComplete="tel"
-              placeholder="+1 949 555 0123"
+              inputMode="tel"
+              pattern="\+?[0-9]+"
+              title="Use digits only, with an optional + at the beginning."
+              placeholder="+19495550123"
               className={fieldClass}
+              onInput={(e) => {
+                e.currentTarget.value = sanitizePhoneInput(e.currentTarget.value);
+              }}
             />
           </div>
 

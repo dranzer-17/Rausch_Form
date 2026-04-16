@@ -19,10 +19,17 @@ export const SERVICE_OPTIONS = [
   "Other",
 ] as const;
 
+const PHONE_PATTERN = /^\+?\d+$/;
+
 export const inquiryBodySchema = z.object({
   full_name: z.string().trim().min(1, "Full name is required.").max(200),
   email: z.string().trim().email("Enter a valid email."),
-  phone: z.string().trim().min(1, "Phone number is required.").max(50),
+  phone: z
+    .string()
+    .trim()
+    .min(1, "Phone number is required.")
+    .max(50)
+    .regex(PHONE_PATTERN, "Phone can only contain digits and an optional leading +."),
   service_of_interest: z.string().trim().min(1, "Service of interest is required.").max(200),
   preferred_location: z.enum(PREFERRED_LOCATIONS, {
     errorMap: () => ({ message: "Choose a location." }),
