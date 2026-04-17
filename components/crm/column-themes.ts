@@ -84,8 +84,8 @@ export const COLUMN_THEMES: Record<QueueStatus, ColumnTheme> = {
 
 export const COLUMN_ORDER: QueueStatus[] = [
   "new",
-  "in_progress",
   "message_sent",
+  "in_progress",
   "manual_follow_up",
   "complete",
 ];
