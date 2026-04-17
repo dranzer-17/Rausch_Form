@@ -17,7 +17,7 @@ interface LeadDetailModalProps {
 }
 
 const statusLabel: Record<QueueStatus, string> = {
-  new: "New",
+  new: "New Leads",
   in_progress: "In Progress",
   complete: "Complete",
   manual_follow_up: "Manual Follow-Up",

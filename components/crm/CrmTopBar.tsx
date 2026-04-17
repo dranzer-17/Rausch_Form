@@ -54,7 +54,7 @@ export default function CrmTopBar({
           </span>
 
           <div className="hidden items-center gap-1.5 md:flex">
-            <StatChip value={stats.new} label="New" />
+            <StatChip value={stats.new} label="New Leads" />
             <StatChip value={stats.in_progress} label={progressLabel} />
             {showDemo && <StatChip value={stats.manual_follow_up} label="Demo" />}
             <StatChip value={stats.complete} label={completeLabel} />
@@ -67,7 +67,7 @@ export default function CrmTopBar({
 
         <div className="flex items-center gap-2">
           <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-            {(["outbound", "inbound", "outreach"] as CallDirection[]).map((dir) => (
+            {(["outbound", "inbound"] as CallDirection[]).map((dir) => (
               <button
                 key={dir}
                 type="button"

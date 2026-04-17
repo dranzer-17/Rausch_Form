@@ -21,7 +21,7 @@ export interface ColumnTheme {
 
 export const COLUMN_THEMES: Record<QueueStatus, ColumnTheme> = {
   new: {
-    title: "New",
+    title: "New Leads",
     accentBar: "bg-slate-400",
     columnBg: "bg-[#edeef1]",
     bandBg: "bg-blue-50",
