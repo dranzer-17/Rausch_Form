@@ -28,6 +28,15 @@ import { COLUMN_ORDER, COLUMN_THEMES } from "@/components/crm/column-themes";
 import { LeadCardOverlay } from "@/components/crm/LeadCard";
 import { CallDirection, Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
 
+type ToastInfo = { title: string; sub: string; accent: string; icon: "move" | "check" | "save" };
+
+const STATUS_ACCENT: Record<QueueStatus, string> = {
+  new: "#94a3b8",
+  in_progress: "#fb923c",
+  manual_follow_up: "#10b981",
+  complete: "#8b5cf6",
+};
+
 interface KanbanBoardProps {
   initialGroups: LeadGroups;
   initialError?: string | null;
@@ -129,7 +138,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
   const [activeMobileStatus, setActiveMobileStatus] = useState<QueueStatus>(COLUMN_ORDER[0]);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [error, setError] = useState<string | null>(initialError);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastInfo | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isSavingNotes, setIsSavingNotes] = useState(false);
@@ -289,7 +298,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       const updated = await updateLeadStatusRequest(leadId, targetStatus, direction);
       pendingMovesRef.current.delete(leadId);
       setGroups((current) => mergeUpdatedLead(current, updated, targetStatus));
-      setToast(`Moved to ${COLUMN_THEMES[targetStatus].title}.`);
+      setToast({ title: `Moved to ${COLUMN_THEMES[targetStatus].title}`, sub: "Lead status updated", accent: STATUS_ACCENT[targetStatus], icon: "move" });
     } catch {
       pendingMovesRef.current.delete(leadId);
       setGroups(initialGroups);
@@ -323,7 +332,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       });
       if (!res.ok) throw new Error("Update failed");
       pendingMovesRef.current.delete(selectedLead.id);
-      setToast("Marked as complete.");
+      setToast({ title: "Marked Complete", sub: "Lead moved to complete", accent: STATUS_ACCENT.complete, icon: "check" });
       setSelectedLead(null);
       await refreshData(false);
     } catch {
@@ -366,7 +375,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       const updated = (await res.json()) as Lead;
       setSelectedLead(updated);
       setGroups((current) => mergeUpdatedLead(current, updated, updated.queue_status));
-      setToast("Notes saved.");
+      setToast({ title: "Notes Saved", sub: "Changes have been saved", accent: "#003B95", icon: "save" });
       setError(null);
     } catch {
       setSelectedLead(previousLead);
@@ -490,8 +499,34 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       ) : null}
 
       {toast ? (
-        <div className="fixed bottom-20 right-4 z-50 rounded-xl bg-rausch-navy px-4 py-2.5 text-sm font-medium text-white shadow-lg md:bottom-4">
-          {toast}
+        <div
+          key={toast.title + toast.sub}
+          className="toast-slide-in fixed bottom-20 right-4 z-50 flex w-72 items-start gap-3 overflow-hidden rounded-xl bg-white shadow-[0_8px_32px_rgba(0,0,0,0.14)] ring-1 ring-black/5 md:bottom-6 md:right-6"
+        >
+          <div className="w-1 shrink-0 self-stretch rounded-l-xl" style={{ backgroundColor: toast.accent }} />
+          <div className="flex items-center gap-3 py-3.5 pr-4">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: toast.accent + "1a" }}>
+              {toast.icon === "move" && (
+                <svg width="15" height="15" viewBox="0 0 15 15" fill="none" style={{ color: toast.accent }}>
+                  <path d="M8.5 2.5L13 7.5M13 7.5L8.5 12.5M13 7.5H2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+              {toast.icon === "check" && (
+                <svg width="15" height="15" viewBox="0 0 15 15" fill="none" style={{ color: toast.accent }}>
+                  <path d="M2.5 7.5L6 11L12.5 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+              {toast.icon === "save" && (
+                <svg width="15" height="15" viewBox="0 0 15 15" fill="none" style={{ color: toast.accent }}>
+                  <path d="M2 13V3.5L4.5 1H13v12H2zM5 1v4h6V1M4.5 8.5h6M4.5 11h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-slate-800 leading-tight">{toast.title}</p>
+              <p className="text-xs text-slate-400 mt-0.5 leading-tight">{toast.sub}</p>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>
