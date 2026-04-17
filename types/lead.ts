@@ -1,4 +1,4 @@
-export type QueueStatus = "new" | "in_progress" | "complete" | "manual_follow_up";
+export type QueueStatus = "new" | "in_progress" | "message_sent" | "complete" | "manual_follow_up";
 
 export type CallDirection = "outbound" | "inbound";
 
@@ -21,6 +21,7 @@ export interface Lead {
 export interface LeadGroups {
   new: Lead[];
   in_progress: Lead[];
+  message_sent: Lead[];
   complete: Lead[];
   manual_follow_up: Lead[];
 }
@@ -30,6 +31,7 @@ export interface LeadStats {
   today: number;
   new: number;
   in_progress: number;
+  message_sent: number;
   complete: number;
   manual_follow_up: number;
 }

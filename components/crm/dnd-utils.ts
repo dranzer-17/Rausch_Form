@@ -19,6 +19,7 @@ function cloneGroups(groups: LeadGroups): LeadGroups {
   return {
     new: [...groups.new],
     in_progress: [...groups.in_progress],
+    message_sent: [...(groups.message_sent ?? [])],
     manual_follow_up: [...groups.manual_follow_up],
     complete: [...groups.complete],
   };
@@ -27,14 +28,15 @@ function cloneGroups(groups: LeadGroups): LeadGroups {
 export function findLeadStatus(groups: LeadGroups, leadId: string): QueueStatus | null {
   if (groups.new.some((lead) => lead.id === leadId)) return "new";
   if (groups.in_progress.some((lead) => lead.id === leadId)) return "in_progress";
+  if ((groups.message_sent ?? []).some((lead) => lead.id === leadId)) return "message_sent";
   if (groups.manual_follow_up.some((lead) => lead.id === leadId)) return "manual_follow_up";
   if (groups.complete.some((lead) => lead.id === leadId)) return "complete";
   return null;
 }
 
 function findLead(groups: LeadGroups, leadId: string): Lead | null {
-  for (const status of ["new", "in_progress", "manual_follow_up", "complete"] as QueueStatus[]) {
-    const found = groups[status].find((lead) => lead.id === leadId);
+  for (const status of ["new", "in_progress", "message_sent", "manual_follow_up", "complete"] as QueueStatus[]) {
+    const found = (groups[status] ?? []).find((lead) => lead.id === leadId);
     if (found) return found;
   }
   return null;
@@ -44,6 +46,7 @@ function removeLeadEverywhere(groups: LeadGroups, leadId: string): LeadGroups {
   return {
     new: groups.new.filter((lead) => lead.id !== leadId),
     in_progress: groups.in_progress.filter((lead) => lead.id !== leadId),
+    message_sent: (groups.message_sent ?? []).filter((lead) => lead.id !== leadId),
     manual_follow_up: groups.manual_follow_up.filter((lead) => lead.id !== leadId),
     complete: groups.complete.filter((lead) => lead.id !== leadId),
   };

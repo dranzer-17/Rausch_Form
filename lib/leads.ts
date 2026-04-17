@@ -15,7 +15,7 @@ function getSupabase() {
   });
 }
 
-const QUEUE_STATUSES: QueueStatus[] = ["new", "in_progress", "complete", "manual_follow_up"];
+const QUEUE_STATUSES: QueueStatus[] = ["new", "in_progress", "message_sent", "complete", "manual_follow_up"];
 
 function mapLead(row: Record<string, unknown>): Lead {
   const notes =
@@ -84,7 +84,7 @@ export async function fetchLeadGroups(direction: CallDirection = "outbound"): Pr
 
   if (error) throw new Error(`Supabase error: ${error.message}`);
 
-  const grouped: LeadGroups = { new: [], in_progress: [], complete: [], manual_follow_up: [] };
+  const grouped: LeadGroups = { new: [], in_progress: [], message_sent: [], complete: [], manual_follow_up: [] };
   for (const row of (data ?? []) as Record<string, unknown>[]) {
     const lead = direction === "inbound" ? mapInboundCall(row) : mapLead(row);
     if (QUEUE_STATUSES.includes(lead.queue_status)) {

@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   description: "Internal CRM dashboard — track and manage new patient leads.",
 };
 
-const FALLBACK: LeadGroups = { new: [], in_progress: [], complete: [], manual_follow_up: [] };
+const FALLBACK: LeadGroups = { new: [], in_progress: [], message_sent: [], complete: [], manual_follow_up: [] };
 
 export default async function CrmDashboardPage() {
   const user = await getAuthenticatedUser();

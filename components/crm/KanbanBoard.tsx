@@ -33,6 +33,7 @@ type ToastInfo = { title: string; sub: string; accent: string; icon: "move" | "c
 const STATUS_ACCENT: Record<QueueStatus, string> = {
   new: "#94a3b8",
   in_progress: "#fb923c",
+  message_sent: "#0ea5e9",
   manual_follow_up: "#10b981",
   complete: "#8b5cf6",
 };
@@ -43,13 +44,14 @@ interface KanbanBoardProps {
 }
 
 function deriveStats(g: LeadGroups): LeadStats {
-  const all = [...g.new, ...g.in_progress, ...g.complete, ...g.manual_follow_up];
+  const all = [...g.new, ...g.in_progress, ...g.message_sent, ...g.complete, ...g.manual_follow_up];
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   return {
     total: all.length,
     new: g.new.length,
     in_progress: g.in_progress.length,
+    message_sent: g.message_sent.length,
     complete: g.complete.length,
     manual_follow_up: g.manual_follow_up.length,
     today: all.filter((l) => new Date(l.created_at) >= todayStart).length,
@@ -431,16 +433,17 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
               />
             </div>
 
-            {/* Desktop: 2-col -> 4-col grid */}
-            <div className="hidden md:grid md:grid-cols-2 md:gap-5 xl:grid-cols-4">
+            {/* Desktop: horizontal scrolling row — all columns in one line */}
+            <div className="hidden md:flex md:gap-4 md:overflow-x-auto md:pb-2">
               {visibleColumnOrder.map((status: QueueStatus) => (
-                <KanbanColumn
-                  key={status}
-                  theme={COLUMN_THEMES[status]}
-                  status={status}
-                  leads={groups[status]}
-                  onCardClick={setSelectedLead}
-                />
+                <div key={status} className="min-w-[240px] flex-1">
+                  <KanbanColumn
+                    theme={COLUMN_THEMES[status]}
+                    status={status}
+                    leads={groups[status]}
+                    onCardClick={setSelectedLead}
+                  />
+                </div>
               ))}
             </div>
           </div>
@@ -461,7 +464,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
       {/* Mobile: fixed bottom phase tabs */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/90 bg-white/95 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
         <div className="mx-auto max-w-[1600px]">
-          <div className={`grid gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)] ${direction === "inbound" ? "grid-cols-2" : "grid-cols-4"}`}>
+          <div className={`grid gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)] ${direction === "inbound" ? "grid-cols-2" : "grid-cols-5"}`}>
             {visibleColumnOrder.map((status: QueueStatus) => {
               const isActive = activeMobileStatus === status;
               const theme = COLUMN_THEMES[status];

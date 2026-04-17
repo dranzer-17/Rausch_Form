@@ -5,7 +5,7 @@ import { QueueStatus } from "@/types/lead";
 
 export const dynamic = "force-dynamic";
 
-const VALID_STATUSES: QueueStatus[] = ["new", "in_progress", "complete", "manual_follow_up"];
+const VALID_STATUSES: QueueStatus[] = ["new", "in_progress", "message_sent", "complete", "manual_follow_up"];
 
 export async function PATCH(
   request: NextRequest,

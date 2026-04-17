@@ -56,6 +56,18 @@ export const COLUMN_THEMES: Record<QueueStatus, ColumnTheme> = {
     countBg: "bg-slate-200",
     countText: "text-slate-700",
   },
+  message_sent: {
+    title: "SMS Sent",
+    accentBar: "bg-sky-500",
+    columnBg: "bg-[#edeef1]",
+    bandBg: "bg-sky-50",
+    bandText: "text-sky-700",
+    cardBorder: "border-transparent",
+    badgeBg: "bg-slate-100",
+    badgeText: "text-slate-700",
+    countBg: "bg-slate-200",
+    countText: "text-slate-700",
+  },
   complete: {
     title: "Complete",
     accentBar: "bg-violet-500",
@@ -73,6 +85,7 @@ export const COLUMN_THEMES: Record<QueueStatus, ColumnTheme> = {
 export const COLUMN_ORDER: QueueStatus[] = [
   "new",
   "in_progress",
+  "message_sent",
   "manual_follow_up",
   "complete",
 ];
