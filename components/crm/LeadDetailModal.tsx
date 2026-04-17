@@ -19,6 +19,7 @@ interface LeadDetailModalProps {
 const statusLabel: Record<QueueStatus, string> = {
   new: "New Leads",
   in_progress: "In Progress",
+  message_sent: "SMS Sent",
   complete: "Complete",
   manual_follow_up: "Manual Follow-Up",
 };
@@ -26,6 +27,7 @@ const statusLabel: Record<QueueStatus, string> = {
 const statusStyle: Record<QueueStatus, string> = {
   new: "bg-blue-100 text-rausch-navy",
   in_progress: "bg-orange-100 text-orange-800",
+  message_sent: "bg-sky-100 text-sky-800",
   complete: "bg-emerald-100 text-emerald-800",
   manual_follow_up: "bg-amber-100 text-amber-800",
 };

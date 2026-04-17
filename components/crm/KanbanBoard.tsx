@@ -13,7 +13,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { arrayMove } from "@dnd-kit/sortable";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CrmTopBar from "@/components/crm/CrmTopBar";
 import KanbanColumn from "@/components/crm/KanbanColumn";
 import {
@@ -152,7 +152,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     ? ["manual_follow_up", "complete"]
     : COLUMN_ORDER;
 
-  const refreshData = async (manual = false) => {
+  const refreshData = useCallback(async (manual = false) => {
     if (manual) setIsRefreshing(true);
     try {
       const bust = `?t=${Date.now()}`;
@@ -166,7 +166,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     } finally {
       if (manual) setIsRefreshing(false);
     }
-  };
+  }, [direction]);
 
   // Immediate mount fetch + on direction change
   useEffect(() => {
@@ -174,12 +174,12 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     setError(null);
     setActiveMobileStatus(direction === "inbound" ? "manual_follow_up" : COLUMN_ORDER[0]);
     refreshData(false).catch(console.error);
-  }, [direction]);
+  }, [direction, refreshData]);
 
   useEffect(() => {
     const id = setInterval(() => refreshData(false).catch(console.error), 30000);
     return () => clearInterval(id);
-  }, [direction]);
+  }, [refreshData]);
 
   useEffect(() => {
     if (!toast) return;
