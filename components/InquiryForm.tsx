@@ -3,11 +3,15 @@
 import { useState } from "react";
 import { PREFERRED_LOCATIONS, SERVICE_OPTIONS } from "@/lib/inquiry-schema";
 
-function sanitizePhoneInput(value: string) {
-  const cleaned = value.replace(/[^\d+]/g, "");
-  const hasLeadingPlus = cleaned.startsWith("+");
-  const digitsOnly = cleaned.replace(/\+/g, "");
-  return hasLeadingPlus ? `+${digitsOnly}` : digitsOnly;
+function formatPhoneInput(value: string) {
+  const digits = value.replace(/\D/g, "").slice(0, 10);
+  if (digits.length <= 3) return digits.length ? `(${digits}` : "";
+  if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
+function stripPhoneFormat(value: string) {
+  return value.replace(/\D/g, "");
 }
 
 export default function InquiryForm() {
@@ -25,7 +29,7 @@ export default function InquiryForm() {
     const payload = {
       full_name: String(fd.get("full_name") ?? ""),
       email: String(fd.get("email") ?? ""),
-      phone: sanitizePhoneInput(String(fd.get("phone") ?? "")),
+      phone: `+1${stripPhoneFormat(String(fd.get("phone") ?? ""))}`,
       service_of_interest: String(fd.get("service_of_interest") ?? ""),
       preferred_location: String(fd.get("preferred_location") ?? ""),
       source_campaign: String(fd.get("source_campaign") ?? ""),
@@ -118,21 +122,26 @@ export default function InquiryForm() {
             <label htmlFor="phone" className={labelClass}>
               Phone Number <span className="text-red-600">*</span>
             </label>
-            <input
-              id="phone"
-              name="phone"
-              type="tel"
-              required
-              autoComplete="tel"
-              inputMode="tel"
-              pattern="\+?[0-9]+"
-              title="Use digits only, with an optional + at the beginning."
-              placeholder="+19495550123"
-              className={fieldClass}
-              onInput={(e) => {
-                e.currentTarget.value = sanitizePhoneInput(e.currentTarget.value);
-              }}
-            />
+            <div className="flex rounded-md border border-slate-200 shadow-sm focus-within:border-rausch-navy focus-within:ring-2 focus-within:ring-rausch-navy/20">
+              <span className="flex shrink-0 items-center gap-1.5 rounded-l-md border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-600 select-none">
+                🇺🇸 +1 <span className="hidden sm:inline">USA</span>
+              </span>
+              <input
+                id="phone"
+                name="phone"
+                type="tel"
+                required
+                autoComplete="tel"
+                inputMode="numeric"
+                pattern="\(\d{3}\) \d{3}-\d{4}"
+                title="Enter your 10-digit US phone number."
+                placeholder="(949) 555-0123"
+                className="min-w-0 flex-1 rounded-r-md bg-white px-3 py-2.5 text-slate-900 outline-none"
+                onInput={(e) => {
+                  e.currentTarget.value = formatPhoneInput(e.currentTarget.value);
+                }}
+              />
+            </div>
           </div>
 
           <div>
