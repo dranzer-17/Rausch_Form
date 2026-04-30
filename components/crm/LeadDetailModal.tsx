@@ -14,6 +14,7 @@ interface LeadDetailModalProps {
   isSaving: boolean;
   readOnly?: boolean;
   notesReadOnly?: boolean;
+  onSaveScheduled?: (iso: string | null) => Promise<void>;
 }
 
 const statusLabel: Record<QueueStatus, string> = {
@@ -41,8 +42,18 @@ export default function LeadDetailModal({
   isSaving,
   readOnly = false,
   notesReadOnly,
+  onSaveScheduled,
 }: LeadDetailModalProps) {
   const isNotesReadOnly = notesReadOnly ?? readOnly;
+  const [scheduledValue, setScheduledValue] = useState<string | null>(
+    lead.scheduled_at ? new Date(lead.scheduled_at).toISOString().slice(0, 16) : null,
+  );
+
+  async function handleSaveScheduled() {
+    if (!onSaveScheduled) return;
+    const iso = scheduledValue ? new Date(scheduledValue).toISOString() : null;
+    await onSaveScheduled(iso);
+  }
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-rausch-navy/40 p-4 backdrop-blur-sm"
@@ -85,13 +96,31 @@ export default function LeadDetailModal({
         <section className="mt-4 rounded-xl bg-slate-50 p-4">
           <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">Appointment</h3>
           <div className="mt-2 grid gap-2 text-sm text-zinc-700 sm:grid-cols-2">
-            <p className="flex items-center gap-2"><Building2 className="h-4 w-4 text-rausch-navy/60" />{lead.service_of_interest || "General Inquiry"}</p>
-            <p className="flex items-center gap-2"><Megaphone className="h-4 w-4 text-rausch-navy/60" />{lead.source_campaign || "No campaign"}</p>
+            <p className="flex items-center gap-2"><Building2 className="h-4 w-4 text-rausch-navy/60" />{lead.appointment_type || lead.service_of_interest || "General Inquiry"}</p>
+            <p className="flex items-center gap-2"><Megaphone className="h-4 w-4 text-rausch-navy/60" />{lead.source || lead.source_campaign || "No source"}</p>
             <p className="flex items-center gap-2"><RefreshCw className="h-4 w-4 text-rausch-navy/60" />{lead.call_attempts} call attempt{lead.call_attempts !== 1 ? "s" : ""}</p>
             <p className="flex items-center gap-2">
               <Phone className="h-4 w-4 text-rausch-navy/60" />
-              {lead.last_called_at ? format(new Date(lead.last_called_at), "dd MMM yyyy") : "Not called yet"}
+              {lead.call_status || (lead.call_attempts > 0 ? "Called" : "Not called yet")}
             </p>
+          </div>
+          <div className="mt-3 grid gap-2">
+            <label className="text-xs font-medium text-zinc-500">Schedule</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="datetime-local"
+                value={scheduledValue ?? ""}
+                onChange={(e) => setScheduledValue(e.target.value || null)}
+                className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+              />
+              <button
+                type="button"
+                onClick={handleSaveScheduled}
+                className="rounded-md bg-blue-700 px-3 py-1 text-sm font-medium text-white hover:bg-blue-800"
+              >
+                Save Time
+              </button>
+            </div>
           </div>
         </section>
 

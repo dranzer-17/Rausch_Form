@@ -22,7 +22,7 @@ function mapLead(row: Record<string, unknown>): Lead {
     (row.notes as string | null) ??
     (row.callback_notes as string | null) ??
     null;
-
+  const metadata = (row.metadata as Record<string, unknown> | null) ?? null;
   return {
     id: String(row.id),
     full_name: String(row.full_name ?? ""),
@@ -31,6 +31,21 @@ function mapLead(row: Record<string, unknown>): Lead {
     service_of_interest: (row.service_of_interest as string | null) ?? null,
     preferred_location: (row.preferred_location as string | null) ?? null,
     source_campaign: (row.source_campaign as string | null) ?? null,
+    appointment_type:
+      (row.appointment_type as string | null) ??
+      (row.service_type as string | null) ??
+      (row.service_of_interest as string | null) ??
+      (metadata && (metadata.appointment as any)?.type) ??
+      null,
+    source: (row.source as string | null) ?? (row.source_campaign as string | null) ?? null,
+    scheduled_at:
+      (row.scheduled_at as string | null) ??
+      (row.appointment_at as string | null) ??
+      (row.callback_requested_at as string | null) ??
+      (metadata && ((metadata.appointment as any)?.scheduled_at ?? (metadata.scheduled_at as string | null))) ??
+      null,
+    scheduled_time: (row.scheduled_time as string | null) ?? null,
+    call_status: (row.call_status as string | null) ?? null,
     queue_status: String(row.queue_status) as QueueStatus,
     call_attempts: Number(row.call_attempts ?? 0),
     last_called_at: (row.last_called_at as string | null) ?? null,
@@ -54,6 +69,11 @@ function mapInboundCall(row: Record<string, unknown>): Lead {
     service_of_interest: (row.route as string | null) ?? "Inbound Call",
     preferred_location: (row.location as string | null) ?? null,
     source_campaign: "Inbound",
+    appointment_type: (row.route as string | null) ?? "Inbound Call",
+    source: "Inbound",
+    scheduled_at: (row.started_at as string | null) ?? null,
+    scheduled_time: null,
+    call_status: String(row.crm_status ?? "") || null,
     queue_status: String(row.crm_status ?? "") as QueueStatus,
     call_attempts: 1,
     last_called_at: (row.ended_at as string | null) ?? (row.started_at as string | null) ?? null,
@@ -69,15 +89,11 @@ export async function fetchLeadGroups(direction: CallDirection = "outbound"): Pr
   const query = direction === "inbound"
     ? supabase
       .from("inbound_calls")
-      .select(
-        "id,call_id,caller_name,caller_number,crm_status,route,location,started_at,ended_at,notes,created_at,updated_at",
-      )
+      .select("*")
       .order("created_at", { ascending: false })
     : supabase
       .from("leads")
-      .select(
-        "id,full_name,email,phone,service_of_interest,preferred_location,source_campaign,queue_status,call_attempts,last_called_at,notes,callback_notes,created_at,updated_at",
-      )
+      .select("*")
       .order("created_at", { ascending: false });
 
   const { data, error } = await query;
@@ -102,9 +118,7 @@ export async function patchLead(
     .from("leads")
     .update({ ...payload, updated_at: new Date().toISOString() })
     .eq("id", id)
-    .select(
-      "id,full_name,email,phone,service_of_interest,preferred_location,source_campaign,queue_status,call_attempts,last_called_at,notes,callback_notes,created_at,updated_at",
-    )
+    .select("*")
     .single();
 
   if (error) throw new Error(`Supabase update error: ${error.message}`);
@@ -119,9 +133,7 @@ export async function patchInboundCall(
     .from("inbound_calls")
     .update({ ...payload, updated_at: new Date().toISOString() })
     .eq("id", id)
-    .select(
-      "id,call_id,caller_name,caller_number,crm_status,route,location,started_at,ended_at,notes,created_at,updated_at",
-    )
+    .select("*")
     .single();
 
   if (error) throw new Error(`Supabase inbound update error: ${error.message}`);

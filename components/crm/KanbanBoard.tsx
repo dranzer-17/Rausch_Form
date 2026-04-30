@@ -15,6 +15,7 @@ import {
 import { arrayMove } from "@dnd-kit/sortable";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CrmTopBar from "@/components/crm/CrmTopBar";
+import CalendarView from "@/components/crm/CalendarView";
 import KanbanColumn from "@/components/crm/KanbanColumn";
 import {
   DND_COLUMN_PREFIX,
@@ -27,6 +28,7 @@ import LeadDetailModal from "@/components/crm/LeadDetailModal";
 import { COLUMN_ORDER, COLUMN_THEMES } from "@/components/crm/column-themes";
 import { LeadCardOverlay } from "@/components/crm/LeadCard";
 import { CallDirection, Lead, LeadGroups, LeadStats, QueueStatus } from "@/types/lead";
+import type { DashboardViewMode } from "@/components/crm/CrmTopBar";
 
 type ToastInfo = { title: string; sub: string; accent: string; icon: "move" | "check" | "save" };
 
@@ -136,6 +138,7 @@ function mergeUpdatedLead(groups: LeadGroups, updatedLead: Lead, status: QueueSt
 export default function KanbanBoard({ initialGroups, initialError = null }: KanbanBoardProps) {
   const [groups, setGroups] = useState<LeadGroups>(initialGroups);
   const [direction, setDirection] = useState<CallDirection>("outbound");
+  const [viewMode, setViewMode] = useState<DashboardViewMode>("kanban");
   const stats = useMemo(() => deriveStats(groups), [groups]);
   const [activeMobileStatus, setActiveMobileStatus] = useState<QueueStatus>(COLUMN_ORDER[0]);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
@@ -175,6 +178,24 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
     setActiveMobileStatus(direction === "inbound" ? "manual_follow_up" : COLUMN_ORDER[0]);
     refreshData(false).catch(console.error);
   }, [direction, refreshData]);
+
+  // Listen for cross-window lead creation events (emitted by InquiryForm)
+  useEffect(() => {
+    const handler = () => {
+      void refreshData(false);
+    };
+    try {
+      window.addEventListener("lead:created", handler);
+    } catch {
+      // ignore during SSR
+    }
+
+    return () => {
+      try {
+        window.removeEventListener("lead:created", handler);
+      } catch {}
+    };
+  }, [refreshData]);
 
   useEffect(() => {
     const id = setInterval(() => refreshData(false).catch(console.error), 30000);
@@ -396,6 +417,8 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         onRefresh={() => refreshData(true)}
         direction={direction}
         onDirectionChange={setDirection}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
       />
 
       {error ? (
@@ -413,80 +436,87 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
         </div>
       ) : null}
 
-      <DndContext
-        collisionDetection={closestCenter}
-        sensors={sensors}
-        onDragStart={handleDragStart}
-        onDragCancel={handleDragCancel}
-        onDragOver={handleDragOver}
-        onDragEnd={(event) => { void handleDragEnd(event); }}
-      >
-        <div className="flex-1 px-3 py-5 pb-24 md:px-6 md:py-6 md:pb-6">
-          <div className="mx-auto max-w-[1600px]">
-            {/* Mobile: single active phase column */}
-            <div className="md:hidden">
-              <KanbanColumn
-                theme={COLUMN_THEMES[activeMobileStatus]}
-                status={activeMobileStatus}
-                leads={groups[activeMobileStatus]}
-                onCardClick={setSelectedLead}
+      {viewMode === "kanban" ? (
+        <DndContext
+          collisionDetection={closestCenter}
+          sensors={sensors}
+          onDragStart={handleDragStart}
+          onDragCancel={handleDragCancel}
+          onDragOver={handleDragOver}
+          onDragEnd={(event) => { void handleDragEnd(event); }}
+        >
+          <div className="flex-1 px-3 py-5 pb-24 md:px-6 md:py-6 md:pb-6">
+            <div className="mx-auto max-w-[1600px]">
+              {/* Mobile: single active phase column */}
+              <div className="md:hidden">
+                <KanbanColumn
+                  theme={COLUMN_THEMES[activeMobileStatus]}
+                  status={activeMobileStatus}
+                  leads={groups[activeMobileStatus]}
+                  onCardClick={setSelectedLead}
+                />
+              </div>
+
+              {/* Desktop: horizontal scrolling row — all columns in one line */}
+              <div className="hidden md:flex md:gap-4 md:overflow-x-auto md:pb-2">
+                {visibleColumnOrder.map((status: QueueStatus) => (
+                  <div key={status} className="min-w-[240px] flex-1">
+                    <KanbanColumn
+                      theme={COLUMN_THEMES[status]}
+                      status={status}
+                      leads={groups[status]}
+                      onCardClick={setSelectedLead}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+          </div>
+
+          <DragOverlay dropAnimation={null}>
+            {activeLead && activeLeadStatus ? (
+              <LeadCardOverlay
+                lead={activeLead}
+                status={activeLeadStatus}
+                theme={COLUMN_THEMES[activeLeadStatus]}
               />
-            </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      ) : (
+        <div className="flex-1">
+          <CalendarView leads={[...groups.new, ...groups.in_progress, ...groups.message_sent, ...groups.complete, ...groups.manual_follow_up]} onLeadClick={setSelectedLead} />
+        </div>
+      )}
 
-            {/* Desktop: horizontal scrolling row — all columns in one line */}
-            <div className="hidden md:flex md:gap-4 md:overflow-x-auto md:pb-2">
-              {visibleColumnOrder.map((status: QueueStatus) => (
-                <div key={status} className="min-w-[240px] flex-1">
-                  <KanbanColumn
-                    theme={COLUMN_THEMES[status]}
-                    status={status}
-                    leads={groups[status]}
-                    onCardClick={setSelectedLead}
-                  />
-                </div>
-              ))}
+      {viewMode === "kanban" ? (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/90 bg-white/95 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
+          <div className="mx-auto max-w-[1600px]">
+            <div className={`grid gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)] ${direction === "inbound" ? "grid-cols-2" : "grid-cols-5"}`}>
+              {visibleColumnOrder.map((status: QueueStatus) => {
+                const isActive = activeMobileStatus === status;
+                const theme = COLUMN_THEMES[status];
+                return (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setActiveMobileStatus(status)}
+                    className={`flex h-11 w-full flex-col items-center justify-center rounded-xl px-1 text-center transition ${isActive
+                      ? "bg-rausch-navy text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+                      : "bg-zinc-50 text-zinc-700 hover:bg-zinc-100"}`}
+                  >
+                    <span className="text-[11px] font-semibold leading-tight">{theme.title}</span>
+                    <span className={`mt-0.5 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${isActive ? "bg-white/20 text-white" : `${theme.countBg} ${theme.countText}`}`}>
+                      {groups[status].length}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-
         </div>
-
-        <DragOverlay dropAnimation={null}>
-          {activeLead && activeLeadStatus ? (
-            <LeadCardOverlay
-              lead={activeLead}
-              status={activeLeadStatus}
-              theme={COLUMN_THEMES[activeLeadStatus]}
-            />
-          ) : null}
-        </DragOverlay>
-      </DndContext>
-
-      {/* Mobile: fixed bottom phase tabs */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/90 bg-white/95 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
-        <div className="mx-auto max-w-[1600px]">
-          <div className={`grid gap-1 rounded-2xl border border-zinc-200 bg-white p-1 shadow-[0_1px_4px_rgba(0,0,0,0.05)] ${direction === "inbound" ? "grid-cols-2" : "grid-cols-5"}`}>
-            {visibleColumnOrder.map((status: QueueStatus) => {
-              const isActive = activeMobileStatus === status;
-              const theme = COLUMN_THEMES[status];
-              return (
-                <button
-                  key={status}
-                  type="button"
-                  onClick={() => setActiveMobileStatus(status)}
-                  className={`flex h-11 w-full flex-col items-center justify-center rounded-xl px-1 text-center transition ${isActive
-                    ? "bg-rausch-navy text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]"
-                    : "bg-zinc-50 text-zinc-700 hover:bg-zinc-100"}`}
-                >
-                  <span className="text-[11px] font-semibold leading-tight">{theme.title}</span>
-                  <span className={`mt-0.5 inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${isActive ? "bg-white/20 text-white" : `${theme.countBg} ${theme.countText}`}`}>
-                    {groups[status].length}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+      ) : null}
 
       {selectedLead ? (
         <LeadDetailModal

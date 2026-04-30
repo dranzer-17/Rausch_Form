@@ -10,6 +10,11 @@ export interface Lead {
   service_of_interest: string | null;
   preferred_location: string | null;
   source_campaign: string | null;
+  appointment_type?: string | null;
+  source?: string | null;
+  scheduled_at?: string | null;
+  scheduled_time?: string | null;
+  call_status?: string | null;
   queue_status: QueueStatus;
   call_attempts: number;
   last_called_at: string | null;

@@ -52,6 +52,14 @@ export default function InquiryForm() {
       setStatus("success");
       setMessage("Thank you — we will get back to you soon.");
       form.reset();
+      // Notify other open clients (CRM dashboard) that a new lead was created
+      try {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("lead:created"));
+        }
+      } catch (e) {
+        // no-op
+      }
     } catch {
       setStatus("error");
       setMessage("Network error. Please try again.");

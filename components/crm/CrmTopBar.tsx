@@ -3,9 +3,11 @@
 import Image from "next/image";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, Loader2, LogOut, RefreshCw } from "lucide-react";
+import { CalendarDays, LayoutGrid, Loader2, LogOut, RefreshCw } from "lucide-react";
 import type { CallDirection, LeadStats } from "@/types/lead";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+
+export type DashboardViewMode = "kanban" | "calendar";
 
 const LOGO = "https://rauschpt.net/wp-content/uploads/2025/02/logo.png";
 
@@ -15,6 +17,8 @@ interface CrmTopBarProps {
   onRefresh: () => void;
   direction: CallDirection;
   onDirectionChange: (direction: CallDirection) => void;
+  viewMode: DashboardViewMode;
+  onViewModeChange: (viewMode: DashboardViewMode) => void;
 }
 
 export default function CrmTopBar({
@@ -23,6 +27,8 @@ export default function CrmTopBar({
   onRefresh,
   direction,
   onDirectionChange,
+  viewMode,
+  onViewModeChange,
 }: CrmTopBarProps) {
   const router = useRouter();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -66,6 +72,27 @@ export default function CrmTopBar({
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+            {([
+              { key: "kanban" as const, label: "Board", icon: LayoutGrid },
+              { key: "calendar" as const, label: "Calendar", icon: CalendarDays },
+            ]).map(({ key, label, icon: Icon }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onViewModeChange(key)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-semibold transition-all ${
+                  viewMode === key
+                    ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200"
+                    : "text-slate-500 hover:bg-white/60 hover:text-slate-700"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" strokeWidth={2} />
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
             {(["outbound", "inbound"] as CallDirection[]).map((dir) => (
               <button
