@@ -528,6 +528,7 @@ export default function KanbanBoard({ initialGroups, initialError = null }: Kanb
           isSaving={isSaving}
           readOnly={direction === "inbound"}
           notesReadOnly={false}
+          hideNotes={viewMode === "calendar"}
         />
       ) : null}
 

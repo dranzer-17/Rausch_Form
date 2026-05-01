@@ -22,6 +22,7 @@ import {
   eachDayOfInterval,
 } from "date-fns";
 import type { Lead, QueueStatus } from "@/types/lead";
+import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 export type CalendarViewMode = "day" | "week" | "month";
 
@@ -36,13 +37,13 @@ type CalendarEntry = {
   end: Date;
   isAllDay: boolean;
   label: string;
-  color: string;
+  theme: { bg: string; text: string; border: string };
 };
 
 const VIEW_OPTIONS: CalendarViewMode[] = ["day", "week", "month"];
 const START_HOUR = 6;
-const END_HOUR = 22;
-const SLOT_HEIGHT = 28;
+const END_HOUR = 19;
+const SLOT_HEIGHT = 36;
 const MINUTES_PER_SLOT = 30;
 
 const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
@@ -53,16 +54,52 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }
   complete: { bg: "bg-emerald-100", text: "text-emerald-900", border: "border-emerald-200" },
 };
 
+const LOCATION_COLORS: Record<string, { bg: string; text: string; border: string }> = {
+  "Laguna Niguel": { bg: "bg-indigo-100", text: "text-indigo-900", border: "border-indigo-200" },
+  "Dana Point": { bg: "bg-teal-100", text: "text-teal-900", border: "border-teal-200" },
+  "Mission Viejo": { bg: "bg-fuchsia-100", text: "text-fuchsia-900", border: "border-fuchsia-200" },
+  "Fort Fitness - Laguna Hills": { bg: "bg-rose-100", text: "text-rose-900", border: "border-rose-200" },
+};
+
+function locationTheme(lead: Lead): { bg: string; text: string; border: string } {
+  const loc = lead.preferred_location?.trim();
+  if (loc && LOCATION_COLORS[loc]) return LOCATION_COLORS[loc];
+  return STATUS_COLORS[lead.queue_status] ?? { bg: "bg-slate-100", text: "text-slate-900", border: "border-slate-200" };
+}
+
 function toDate(value: unknown): Date | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function pickCalendarStart(lead: Lead): Date {
+function dateKey(d: Date): string {
+  return format(d, "yyyy-MM-dd");
+}
+
+function buildLocalDateTime(dateStr: string, timeStr: string | null): Date | null {
+  const d = String(dateStr ?? "").trim();
+  if (!d) return null;
+  const t = String(timeStr ?? "").trim();
+  const iso = t ? `${d}T${t}` : `${d}T00:00:00`;
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function pickCalendarStart(lead: Lead, appointmentOverride: { appointment_date: string; appointment_time: string | null } | null): Date {
   const raw = lead as Lead & Record<string, unknown>;
+  const scheduled = toDate(raw.scheduled_at);
+  if (scheduled) return scheduled;
+
+  if (appointmentOverride) {
+    if (appointmentOverride.appointment_time) {
+      const fromAppointment = buildLocalDateTime(appointmentOverride.appointment_date, appointmentOverride.appointment_time);
+      if (fromAppointment) return fromAppointment;
+    }
+    const fromAppointmentDate = buildLocalDateTime(appointmentOverride.appointment_date, null);
+    if (fromAppointmentDate) return fromAppointmentDate;
+  }
   const candidate =
-    toDate(raw.scheduled_at) ??
     toDate(raw.scheduled_time) ??
     toDate(raw.appointment_at) ??
     toDate(raw.scheduled_date) ??
@@ -73,22 +110,33 @@ function pickCalendarStart(lead: Lead): Date {
   return candidate;
 }
 
-function getEntry(lead: Lead): CalendarEntry {
-  const start = pickCalendarStart(lead);
+function getEntry(lead: Lead, appointmentOverride: { appointment_date: string; appointment_time: string | null } | null): CalendarEntry {
+  const start = pickCalendarStart(lead, appointmentOverride);
   const raw = lead as Lead & Record<string, unknown>;
-  const hasExplicitSchedule = Boolean(raw.scheduled_at || raw.scheduled_time || raw.appointment_at || raw.scheduled_date || raw.is_all_day || raw.all_day);
-  const isAllDay = !hasExplicitSchedule;
+  const hasScheduledAt = Boolean(toDate(raw.scheduled_at));
+  const hasAppointmentTime = Boolean(appointmentOverride?.appointment_time) || hasScheduledAt;
+  const hasAppointmentDate = Boolean(appointmentOverride?.appointment_date);
+  const hasExplicitSchedule = Boolean(
+    hasAppointmentDate ||
+      raw.scheduled_at ||
+      raw.scheduled_time ||
+      raw.appointment_at ||
+      raw.scheduled_date ||
+      raw.is_all_day ||
+      raw.all_day,
+  );
+  const isAllDay = hasExplicitSchedule ? !hasAppointmentTime && !hasScheduledAt && !raw.scheduled_time && !raw.appointment_at : true;
   const title = lead.full_name || "Untitled lead";
   const subtitle = lead.appointment_type || lead.service_of_interest || "Lead";
-  const color = STATUS_COLORS[lead.queue_status]?.bg ?? "bg-slate-100";
+  const theme = locationTheme(lead);
 
   return {
     lead,
     start,
-    end: addMinutes(start, 45),
+    end: addMinutes(start, 30),
     isAllDay,
     label: `${title} · ${subtitle}`,
-    color,
+    theme,
   };
 }
 
@@ -116,6 +164,10 @@ function leadEventTitle(lead: Lead): string {
 function leadLocationLine(lead: Lead): string {
   const loc = lead.preferred_location?.trim();
   return loc || "No location";
+}
+
+function stripNotesForCalendar(lead: Lead): Lead {
+  return { ...lead, notes: null };
 }
 
 const QUEUE_ARIA: Record<QueueStatus, string> = {
@@ -151,7 +203,7 @@ function formatHourGutterLabel(hour24: number): string {
 function buildRange(anchor: Date, mode: CalendarViewMode) {
   if (mode === "day") {
     const start = startOfDay(anchor);
-    return { start, end: addDays(start, 0) };
+    return { start, end: addDays(start, 1) };
   }
 
   if (mode === "month") {
@@ -265,6 +317,8 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
   const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [miniMonth, setMiniMonth] = useState(() => startOfMonth(new Date()));
   const [now, setNow] = useState(() => new Date());
+  const [appointmentIndex, setAppointmentIndex] = useState<Record<string, { appointment_date: string; appointment_time: string | null }>>({});
+  const [selectedLocation, setSelectedLocation] = useState<string>("__all__");
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
@@ -272,11 +326,57 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    const leadIds = leads.map((l) => l.id).filter(Boolean);
+    if (leadIds.length === 0) {
+      setAppointmentIndex({});
+      return;
+    }
+
+    async function loadAppointments() {
+      try {
+        const supabase = getSupabaseBrowserClient();
+        const { data, error } = await supabase
+          .from("appointments")
+          .select("lead_id, appointment_date, appointment_time")
+          .in("lead_id", leadIds);
+
+        if (error) throw error;
+        const next: Record<string, { appointment_date: string; appointment_time: string | null }> = {};
+        for (const row of (data ?? []) as Array<{ lead_id: string | null; appointment_date: string | null; appointment_time: string | null }>) {
+          if (!row.lead_id || !row.appointment_date) continue;
+          next[String(row.lead_id)] = { appointment_date: String(row.appointment_date), appointment_time: row.appointment_time ?? null };
+        }
+        if (!cancelled) setAppointmentIndex(next);
+      } catch {
+        if (!cancelled) setAppointmentIndex({});
+      }
+    }
+
+    void loadAppointments();
+    return () => {
+      cancelled = true;
+    };
+  }, [leads]);
+
+  useEffect(() => {
     const anchorMonthStart = startOfMonth(anchorDate);
     setMiniMonth((current) => (isSameMonth(current, anchorDate) ? current : anchorMonthStart));
   }, [anchorDate]);
 
-  const entries = useMemo(() => leads.map(getEntry), [leads]);
+  const locations = useMemo(() => {
+    const set = new Set<string>();
+    for (const lead of leads) {
+      const loc = lead.preferred_location?.trim();
+      if (loc) set.add(loc);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [leads]);
+
+  const entries = useMemo(
+    () => leads.map((lead) => getEntry(lead, appointmentIndex[lead.id] ?? null)),
+    [appointmentIndex, leads],
+  );
   const { start, end } = useMemo(() => buildRange(anchorDate, mode), [anchorDate, mode]);
   const days = useMemo(() => {
     if (mode === "month") {
@@ -289,9 +389,13 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
   }, [anchorDate, end, mode, start]);
 
   const visibleEntries = useMemo(() => entries.filter((entry) => {
+    if (selectedLocation !== "__all__") {
+      const loc = entry.lead.preferred_location?.trim() ?? "";
+      if (loc !== selectedLocation) return false;
+    }
     if (mode === "month") return isSameMonth(entry.start, anchorDate) || isSameMonth(entry.start, start);
-    return entry.start >= start && entry.start <= end;
-  }), [anchorDate, entries, end, mode, start]);
+    return entry.start >= start && entry.start < end;
+  }), [anchorDate, entries, end, mode, selectedLocation, start]);
 
   const allDayEntries = visibleEntries.filter((entry) => entry.isAllDay);
   const timedEntries = visibleEntries.filter((entry) => !entry.isAllDay);
@@ -345,17 +449,34 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                 {formatRangeLabel(anchorDate, mode)}
               </div>
 
-              <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
-                {VIEW_OPTIONS.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setMode(option)}
-                    className={`rounded-lg px-3 py-1.5 text-sm font-medium capitalize transition ${mode === option ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-500 hover:text-slate-800"}`}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Location</span>
+                  <select
+                    value={selectedLocation}
+                    onChange={(e) => setSelectedLocation(e.target.value)}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/30"
+                    aria-label="Filter calendar by location"
                   >
-                    {option}
-                  </button>
-                ))}
+                    <option value="__all__">All</option>
+                    {locations.map((loc) => (
+                      <option key={loc} value={loc}>{loc}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+                  {VIEW_OPTIONS.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setMode(option)}
+                      className={`rounded-lg px-3 py-1.5 text-sm font-medium capitalize transition ${mode === option ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-500 hover:text-slate-800"}`}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -388,7 +509,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                   </div>
                   <div className="space-y-1">
                     {dayEntries.map((entry) => {
-                      const theme = STATUS_COLORS[entry.lead.queue_status] ?? STATUS_COLORS.new;
+                      const theme = entry.theme;
                       const title = leadEventTitle(entry.lead);
                       const timeRange = formatEventTimeRange(entry.start, entry.end);
                       return (
@@ -398,18 +519,17 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                           tabIndex={0}
                           className={`cursor-pointer rounded-md border px-2 py-1 text-xs font-medium transition hover:brightness-95 ${theme.bg} ${theme.text} ${theme.border}`}
                           aria-label={buildTimedEventAriaLabel(entry)}
-                          onClick={(event) => { event.stopPropagation(); onLeadClick(entry.lead); }}
+                          onClick={(event) => { event.stopPropagation(); onLeadClick(stripNotesForCalendar(entry.lead)); }}
                           onKeyDown={(event) => {
                             if (event.key === "Enter" || event.key === " ") {
                               event.preventDefault();
                               event.stopPropagation();
-                              onLeadClick(entry.lead);
+                              onLeadClick(stripNotesForCalendar(entry.lead));
                             }
                           }}
                         >
                           <div className="truncate font-semibold leading-tight">{title}</div>
                           <div className="truncate text-[10px] tabular-nums opacity-85">{timeRange}</div>
-                          <div className="truncate text-[10px] opacity-75">{entry.lead.full_name}</div>
                         </div>
                       );
                     })}
@@ -450,7 +570,11 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                       {Array.from({ length: ((END_HOUR - START_HOUR) * 2) + 1 }).map((_, index) => {
                         const minute = index * MINUTES_PER_SLOT;
                         return (
-                          <div key={minute} className="flex h-7 items-start justify-end border-b border-slate-100 pr-2 text-[11px] tabular-nums text-slate-400">
+                          <div
+                            key={minute}
+                            className="flex items-start justify-end border-b border-slate-100 pr-2 text-[11px] tabular-nums text-slate-400"
+                            style={{ height: SLOT_HEIGHT }}
+                          >
                             {minute % 60 === 0 ? formatHourGutterLabel(START_HOUR + minute / 60) : ""}
                           </div>
                         );
@@ -484,24 +608,20 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                             const minutesFromStart = Math.max(0, differenceInMinutes(entry.start, dayStart));
                             const top = (minutesFromStart / MINUTES_PER_SLOT) * SLOT_HEIGHT;
                             const height = Math.max(SLOT_HEIGHT, (differenceInMinutes(entry.end, entry.start) / MINUTES_PER_SLOT) * SLOT_HEIGHT);
-                            const theme = STATUS_COLORS[entry.lead.queue_status] ?? STATUS_COLORS.new;
+                            const theme = entry.theme;
                             const title = leadEventTitle(entry.lead);
                             const timeRange = formatEventTimeRange(entry.start, entry.end);
-                            const showMeta = height >= SLOT_HEIGHT * 2.25;
                             return (
                               <button
                                 key={entry.lead.id + j}
                                 type="button"
-                                onClick={() => onLeadClick(entry.lead)}
+                                onClick={() => onLeadClick(stripNotesForCalendar(entry.lead))}
                                 aria-label={buildTimedEventAriaLabel(entry)}
                                 className={`absolute left-1 right-1 z-10 flex min-h-0 flex-col gap-0.5 rounded-md border px-2 py-1 text-left shadow-sm transition hover:brightness-95 ${theme.bg} ${theme.text} ${theme.border} ${height < SLOT_HEIGHT * 1.75 ? "text-[10px] leading-tight" : "text-[11px]"}`}
                                 style={{ top, height }}
                               >
                                 <div className="truncate font-semibold leading-tight">{title}</div>
                                 <div className={`truncate tabular-nums opacity-90 ${height < SLOT_HEIGHT * 1.75 ? "text-[9px]" : "text-[10px]"}`}>{timeRange}</div>
-                                {showMeta ? (
-                                  <div className="truncate text-[10px] opacity-80">{entry.lead.full_name}</div>
-                                ) : null}
                               </button>
                             );
                           })}
@@ -516,7 +636,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                   {allDayEntries.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                       {allDayEntries.map((entry) => {
-                        const theme = STATUS_COLORS[entry.lead.queue_status] ?? STATUS_COLORS.new;
+                        const theme = entry.theme;
                         const allDayAria = [
                           "All day",
                           leadEventTitle(entry.lead),
@@ -529,7 +649,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                           <button
                             key={entry.lead.id}
                             type="button"
-                            onClick={() => onLeadClick(entry.lead)}
+                            onClick={() => onLeadClick(stripNotesForCalendar(entry.lead))}
                             aria-label={allDayAria}
                             className={`rounded-full border px-3 py-1.5 text-xs font-medium ${theme.bg} ${theme.text} ${theme.border}`}
                           >

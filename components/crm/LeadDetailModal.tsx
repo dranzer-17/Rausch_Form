@@ -16,6 +16,7 @@ interface LeadDetailModalProps {
   readOnly?: boolean;
   notesReadOnly?: boolean;
   onSaveScheduled?: (iso: string | null) => Promise<void>;
+  hideNotes?: boolean;
 }
 
 const statusLabel: Record<QueueStatus, string> = {
@@ -44,6 +45,7 @@ export default function LeadDetailModal({
   readOnly = false,
   notesReadOnly,
   onSaveScheduled,
+  hideNotes = false,
 }: LeadDetailModalProps) {
   const isNotesReadOnly = notesReadOnly ?? readOnly;
   const [scheduledValue, setScheduledValue] = useState<string | null>(
@@ -126,24 +128,26 @@ export default function LeadDetailModal({
         </section>
 
         {/* Notes */}
-        <section className="mt-4">
-          <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">Notes</h3>
-          <div className="mt-3">
-            {isNotesReadOnly ? (
-              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-600">
-                {lead.notes || "No notes available."}
-              </div>
-            ) : (
-              <NoteForm
-                initialNotes={lead.notes}
-                onSubmit={onSaveNotes}
-                isSaving={isSavingNotes}
-                submitLabel="Save Notes"
-                placeholder="Add or update notes for this lead..."
-              />
-            )}
-          </div>
-        </section>
+        {!hideNotes ? (
+          <section className="mt-4">
+            <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">Notes</h3>
+            <div className="mt-3">
+              {isNotesReadOnly ? (
+                <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-600">
+                  {lead.notes || "No notes available."}
+                </div>
+              ) : (
+                <NoteForm
+                  initialNotes={lead.notes}
+                  onSubmit={onSaveNotes}
+                  isSaving={isSavingNotes}
+                  submitLabel="Save Notes"
+                  placeholder="Add or update notes for this lead..."
+                />
+              )}
+            </div>
+          </section>
+        ) : null}
 
         {/* Manual follow-up action */}
         {lead.queue_status === "manual_follow_up" && !readOnly ? (
