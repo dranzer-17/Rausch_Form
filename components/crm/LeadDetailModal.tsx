@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { format } from "date-fns";
 import { Building2, Mail, MapPin, Megaphone, Phone, RefreshCw, X } from "lucide-react";
 import NoteForm from "@/components/crm/NoteForm";
