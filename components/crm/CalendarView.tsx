@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addDays,
   addMonths,
@@ -230,6 +230,103 @@ function getViewNavigation(anchor: Date, mode: CalendarViewMode, delta: number) 
   return addWeeks(anchor, delta);
 }
 
+const LOCATION_DOT: Record<string, string> = {
+  "Laguna Niguel": "bg-indigo-400",
+  "Dana Point": "bg-teal-400",
+  "Mission Viejo": "bg-fuchsia-400",
+  "Fort Fitness - Laguna Hills": "bg-rose-400",
+};
+
+function LocationDropdown({
+  locations,
+  value,
+  onChange,
+}: {
+  locations: string[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    if (open) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  const label = value === "__all__" ? "All" : value;
+
+  const options = [{ value: "__all__", label: "All locations" }, ...locations.map((loc) => ({ value: loc, label: loc }))];
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm transition hover:border-slate-300 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20"
+      >
+        <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 select-none">Location</span>
+        {value !== "__all__" && (
+          <span className={`h-2 w-2 rounded-full ${LOCATION_DOT[value] ?? "bg-slate-400"}`} aria-hidden="true" />
+        )}
+        <span className="text-sm font-medium text-slate-700">{label}</span>
+        <svg
+          className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+          viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+        >
+          <path d="M4 6l4 4 4-4" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Filter by location"
+          className="absolute right-0 z-50 mt-1.5 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg ring-1 ring-black/5"
+        >
+          <div className="py-1">
+            {options.map((opt) => {
+              const isSelected = opt.value === value;
+              const dot = opt.value !== "__all__" ? LOCATION_DOT[opt.value] ?? "bg-slate-400" : null;
+              return (
+                <button
+                  key={opt.value}
+                  role="option"
+                  aria-selected={isSelected}
+                  type="button"
+                  onClick={() => { onChange(opt.value); setOpen(false); }}
+                  className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition ${
+                    isSelected
+                      ? "bg-blue-50 text-blue-700 font-medium"
+                      : "text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {dot ? (
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+                  ) : (
+                    <span className="h-2 w-2 shrink-0 rounded-full border border-slate-300" aria-hidden="true" />
+                  )}
+                  <span className="truncate">{opt.label}</span>
+                  {isSelected && (
+                    <svg className="ml-auto h-4 w-4 shrink-0 text-blue-600" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 8l4 4 6-7" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MiniMonthPicker({
   monthAnchor,
   selectedDate,
@@ -450,20 +547,11 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Location</span>
-                  <select
-                    value={selectedLocation}
-                    onChange={(e) => setSelectedLocation(e.target.value)}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/30"
-                    aria-label="Filter calendar by location"
-                  >
-                    <option value="__all__">All</option>
-                    {locations.map((loc) => (
-                      <option key={loc} value={loc}>{loc}</option>
-                    ))}
-                  </select>
-                </label>
+                <LocationDropdown
+                  locations={locations}
+                  value={selectedLocation}
+                  onChange={setSelectedLocation}
+                />
 
                 <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
                   {VIEW_OPTIONS.map((option) => (
