@@ -36,6 +36,7 @@ type CalendarEntry = {
   start: Date;
   end: Date;
   isAllDay: boolean;
+  hasSchedule: boolean;
   label: string;
   theme: { bg: string; text: string; border: string };
 };
@@ -135,6 +136,7 @@ function getEntry(lead: Lead, appointmentOverride: { appointment_date: string; a
     start,
     end: addMinutes(start, 30),
     isAllDay,
+    hasSchedule: hasExplicitSchedule,
     label: `${title} · ${subtitle}`,
     theme,
   };
@@ -239,6 +241,85 @@ const LOCATION_DOT: Record<string, string> = {
   "Mission Viejo": "bg-fuchsia-400",
   "Fort Fitness - Laguna Hills": "bg-rose-400",
 };
+
+const VIEW_LABELS: Record<CalendarViewMode, string> = {
+  day: "Day",
+  week: "Week",
+  month: "Month",
+};
+
+function ViewDropdown({
+  mode,
+  onChange,
+}: {
+  mode: CalendarViewMode;
+  onChange: (v: CalendarViewMode) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    if (open) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm transition hover:border-slate-300 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20"
+      >
+        <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 select-none">View</span>
+        <span className="text-sm font-medium text-slate-700">{VIEW_LABELS[mode]}</span>
+        <svg
+          className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+          viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+        >
+          <path d="M4 6l4 4 4-4" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label="Select view"
+          className="absolute right-0 z-50 mt-1.5 w-36 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg ring-1 ring-black/5"
+        >
+          <div className="py-1">
+            {VIEW_OPTIONS.map((option) => {
+              const isSelected = option === mode;
+              return (
+                <button
+                  key={option}
+                  role="option"
+                  aria-selected={isSelected}
+                  type="button"
+                  onClick={() => { onChange(option); setOpen(false); }}
+                  className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition ${
+                    isSelected ? "bg-blue-50 text-blue-700 font-medium" : "text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className="truncate">{VIEW_LABELS[option]}</span>
+                  {isSelected && (
+                    <svg className="ml-auto h-4 w-4 shrink-0 text-blue-600" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 8l4 4 6-7" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function LocationDropdown({
   locations,
@@ -413,7 +494,7 @@ function MiniMonthPicker({
 }
 
 export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) {
-  const [mode, setMode] = useState<CalendarViewMode>("week");
+  const [mode, setMode] = useState<CalendarViewMode>("day");
   const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [miniMonth, setMiniMonth] = useState(() => startOfMonth(new Date()));
   const [now, setNow] = useState(() => new Date());
@@ -497,8 +578,9 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
     return entry.start >= start && entry.start < end;
   }), [anchorDate, entries, end, mode, selectedLocation, start]);
 
-  const allDayEntries = visibleEntries.filter((entry) => entry.isAllDay);
-  const timedEntries = visibleEntries.filter((entry) => !entry.isAllDay);
+  const scheduledEntries = visibleEntries.filter((entry) => entry.hasSchedule);
+  const allDayEntries = scheduledEntries.filter((entry) => entry.isAllDay);
+  const timedEntries = scheduledEntries.filter((entry) => !entry.isAllDay);
 
   const today = new Date();
 
@@ -511,7 +593,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
     <div className="flex min-h-[calc(100vh-80px)] flex-col bg-[#f0f4f8] px-3 py-4 md:px-6 md:py-6">
       <div className="mx-auto w-full max-w-[1600px] rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-stretch">
-          <aside className="shrink-0 border-b border-slate-200 bg-slate-50/90 px-4 py-4 lg:w-[272px] lg:border-b-0 lg:border-r lg:border-slate-200 lg:px-4 lg:py-5">
+          <aside className="shrink-0 border-b border-slate-200 bg-slate-50/90 px-4 py-4 lg:w-[272px] lg:border-b-0 lg:border-r lg:border-slate-200 lg:px-4 lg:py-5 flex flex-col gap-5">
             <MiniMonthPicker
               monthAnchor={miniMonth}
               selectedDate={anchorDate}
@@ -519,6 +601,42 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
               onNextMonth={() => setMiniMonth((m) => addMonths(m, 1))}
               onSelectDay={(day) => setAnchorDate(day)}
             />
+            <div className="border-t border-slate-200 pt-4">
+              <div className="mb-2.5 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                {mode === "day" ? format(anchorDate, "EEE, MMM d") : "This period"} · Appointments
+              </div>
+              {scheduledEntries.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  {scheduledEntries.map((entry) => {
+                    const theme = entry.theme;
+                    const aria = [
+                      entry.isAllDay ? "All day" : formatEventTimeRange(entry.start, entry.end),
+                      leadEventTitle(entry.lead),
+                      entry.lead.full_name,
+                      leadQueueAria(entry.lead),
+                      leadLocationLine(entry.lead),
+                      format(entry.start, "d MMM yyyy"),
+                    ].join(", ");
+                    return (
+                      <button
+                        key={entry.lead.id}
+                        type="button"
+                        onClick={() => onLeadClick(stripNotesForCalendar(entry.lead))}
+                        aria-label={aria}
+                        className={`w-full rounded-lg border px-3 py-2 text-left text-xs font-medium transition hover:brightness-95 ${theme.bg} ${theme.text} ${theme.border}`}
+                      >
+                        <div className="truncate font-semibold">{entry.lead.full_name}</div>
+                        <div className="truncate opacity-75">
+                          {entry.isAllDay ? leadEventTitle(entry.lead) : `${formatCompactTime(entry.start)} · ${leadEventTitle(entry.lead)}`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">No appointments.</p>
+              )}
+            </div>
           </aside>
 
           <div className="flex min-w-0 flex-1 flex-col">
@@ -564,18 +682,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                   onChange={setSelectedLocation}
                 />
 
-                <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
-                  {VIEW_OPTIONS.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setMode(option)}
-                      className={`rounded-lg px-3 py-1.5 text-sm font-medium capitalize transition ${mode === option ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200" : "text-slate-500 hover:text-slate-800"}`}
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
+                <ViewDropdown mode={mode} onChange={setMode} />
               </div>
             </div>
 
@@ -730,37 +837,6 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                   </div>
                 </div>
 
-                <div className="border-t border-slate-200 px-4 py-3">
-                  <div className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-400">All day</div>
-                  {allDayEntries.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {allDayEntries.map((entry) => {
-                        const theme = entry.theme;
-                        const allDayAria = [
-                          "All day",
-                          leadEventTitle(entry.lead),
-                          entry.lead.full_name,
-                          leadQueueAria(entry.lead),
-                          leadLocationLine(entry.lead),
-                          format(entry.start, "d MMM yyyy"),
-                        ].join(", ");
-                        return (
-                          <button
-                            key={entry.lead.id}
-                            type="button"
-                            onClick={() => onLeadClick(stripNotesForCalendar(entry.lead))}
-                            aria-label={allDayAria}
-                            className={`rounded-full border px-3 py-1.5 text-xs font-medium ${theme.bg} ${theme.text} ${theme.border}`}
-                          >
-                            {entry.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-slate-500">No all-day appointments.</p>
-                  )}
-                </div>
               </div>
             )}
           </div>
