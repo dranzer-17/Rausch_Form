@@ -218,10 +218,13 @@ function formatRangeLabel(anchor: Date, mode: CalendarViewMode) {
   if (mode === "day") return format(anchor, "EEE, d MMM yyyy");
   const start = startOfWeek(anchor, { weekStartsOn: 0 });
   const end = endOfWeek(anchor, { weekStartsOn: 0 });
-  if (format(start, "MMM yyyy") === format(end, "MMM yyyy")) {
-    return `${format(start, "MMM yyyy")}`;
+  if (format(start, "yyyy") !== format(end, "yyyy")) {
+    return `${format(start, "MMM d, yyyy")} – ${format(end, "MMM d, yyyy")}`;
   }
-  return `${format(start, "MMM yyyy")} – ${format(end, "MMM yyyy")}`;
+  if (format(start, "MMM") !== format(end, "MMM")) {
+    return `${format(start, "MMM d")} – ${format(end, "MMM d, yyyy")}`;
+  }
+  return `${format(start, "MMM d")} – ${format(end, "d, yyyy")}`;
 }
 
 function getViewNavigation(anchor: Date, mode: CalendarViewMode, delta: number) {
@@ -523,27 +526,35 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={goPrevious}
+                  onClick={() => setAnchorDate(new Date())}
                   className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                  aria-label={mode === "day" ? "Previous day" : mode === "week" ? "Previous week" : "Previous month"}
                 >
-                  ‹
-                </button>
-                <button type="button" onClick={() => setAnchorDate(new Date())} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
                   Today
                 </button>
-                <button
-                  type="button"
-                  onClick={goNext}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                  aria-label={mode === "day" ? "Next day" : mode === "week" ? "Next week" : "Next month"}
-                >
-                  ›
-                </button>
-              </div>
-
-              <div className="text-lg font-semibold text-slate-900" aria-live="polite">
-                {formatRangeLabel(anchorDate, mode)}
+                <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={goPrevious}
+                    className="px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 border-r border-slate-200"
+                    aria-label={mode === "day" ? "Previous day" : mode === "week" ? "Previous week" : "Previous month"}
+                  >
+                    ‹
+                  </button>
+                  <span
+                    className="px-4 py-2 text-sm font-semibold text-slate-800 min-w-[10rem] text-center select-none"
+                    aria-live="polite"
+                  >
+                    {formatRangeLabel(anchorDate, mode)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={goNext}
+                    className="px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 border-l border-slate-200"
+                    aria-label={mode === "day" ? "Next day" : mode === "week" ? "Next week" : "Next month"}
+                  >
+                    ›
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2">
