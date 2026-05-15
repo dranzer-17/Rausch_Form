@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { format } from "date-fns";
 import { Building2, Mail, MapPin, Megaphone, Phone, RefreshCw, X } from "lucide-react";
 import NoteForm from "@/components/crm/NoteForm";
@@ -15,7 +14,6 @@ interface LeadDetailModalProps {
   isSaving: boolean;
   readOnly?: boolean;
   notesReadOnly?: boolean;
-  onSaveScheduled?: (iso: string | null) => Promise<void>;
   hideNotes?: boolean;
 }
 
@@ -44,19 +42,10 @@ export default function LeadDetailModal({
   isSaving,
   readOnly = false,
   notesReadOnly,
-  onSaveScheduled,
   hideNotes = false,
 }: LeadDetailModalProps) {
   const isNotesReadOnly = notesReadOnly ?? readOnly;
-  const [scheduledValue, setScheduledValue] = useState<string | null>(
-    lead.scheduled_at ? new Date(lead.scheduled_at).toISOString().slice(0, 16) : null,
-  );
 
-  async function handleSaveScheduled() {
-    if (!onSaveScheduled) return;
-    const iso = scheduledValue ? new Date(scheduledValue).toISOString() : null;
-    await onSaveScheduled(iso);
-  }
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-rausch-navy/40 p-4 backdrop-blur-sm"
@@ -106,24 +95,6 @@ export default function LeadDetailModal({
               <Phone className="h-4 w-4 text-rausch-navy/60" />
               {lead.call_status || (lead.call_attempts > 0 ? "Called" : "Not called yet")}
             </p>
-          </div>
-          <div className="mt-3 grid gap-2">
-            <label className="text-xs font-medium text-zinc-500">Schedule</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="datetime-local"
-                value={scheduledValue ?? ""}
-                onChange={(e) => setScheduledValue(e.target.value || null)}
-                className="rounded-md border border-slate-300 px-2 py-1 text-sm"
-              />
-              <button
-                type="button"
-                onClick={handleSaveScheduled}
-                className="rounded-md bg-blue-700 px-3 py-1 text-sm font-medium text-white hover:bg-blue-800"
-              >
-                Save Time
-              </button>
-            </div>
           </div>
         </section>
 
