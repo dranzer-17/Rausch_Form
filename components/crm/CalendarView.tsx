@@ -44,7 +44,7 @@ type CalendarEntry = {
 const VIEW_OPTIONS: CalendarViewMode[] = ["day", "week", "month"];
 const START_HOUR = 6;
 const END_HOUR = 19;
-const SLOT_HEIGHT = 36;
+const SLOT_HEIGHT = 24;
 const MINUTES_PER_SLOT = 30;
 
 const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
@@ -202,6 +202,11 @@ function formatHourGutterLabel(hour24: number): string {
   return format(d, "h a");
 }
 
+function formatHalfHourGutterLabel(hour24: number): string {
+  const d = new Date(2020, 0, 1, hour24, 30);
+  return format(d, "h:mm");
+}
+
 function buildRange(anchor: Date, mode: CalendarViewMode) {
   if (mode === "day") {
     const start = startOfDay(anchor);
@@ -321,14 +326,20 @@ function ViewDropdown({
   );
 }
 
+function locationFilterLabel(selected: string[], locations: string[]): string {
+  if (selected.length === 0 || selected.length === locations.length) return "All";
+  if (selected.length === 1) return selected[0]!;
+  return `${selected.length} locations`;
+}
+
 function LocationDropdown({
   locations,
-  value,
+  selected,
   onChange,
 }: {
   locations: string[];
-  value: string;
-  onChange: (v: string) => void;
+  selected: string[];
+  onChange: (v: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -341,9 +352,24 @@ function LocationDropdown({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [open]);
 
-  const label = value === "__all__" ? "All" : value;
+  const showAll = selected.length === 0 || selected.length === locations.length;
+  const label = locationFilterLabel(selected, locations);
 
-  const options = [{ value: "__all__", label: "All locations" }, ...locations.map((loc) => ({ value: loc, label: loc }))];
+  function toggleLocation(loc: string) {
+    const base = showAll ? [] : selected;
+    const next = base.includes(loc) ? base.filter((l) => l !== loc) : [...base, loc];
+    if (next.length === 0 || next.length === locations.length) {
+      onChange([]);
+      return;
+    }
+    onChange(next);
+  }
+
+  function selectAll() {
+    onChange([]);
+  }
+
+  const selectedDots = showAll ? null : selected.length <= 3 ? selected : selected.slice(0, 2);
 
   return (
     <div ref={ref} className="relative">
@@ -355,10 +381,17 @@ function LocationDropdown({
         className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm transition hover:border-slate-300 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20"
       >
         <span className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 select-none">Location</span>
-        {value !== "__all__" && (
-          <span className={`h-2 w-2 rounded-full ${LOCATION_DOT[value] ?? "bg-slate-400"}`} aria-hidden="true" />
-        )}
-        <span className="text-sm font-medium text-slate-700">{label}</span>
+        {selectedDots ? (
+          <span className="flex items-center gap-0.5" aria-hidden="true">
+            {selectedDots.map((loc) => (
+              <span key={loc} className={`h-2 w-2 rounded-full ${LOCATION_DOT[loc] ?? "bg-slate-400"}`} />
+            ))}
+            {selected.length > 3 ? (
+              <span className="text-[10px] font-medium text-slate-500">+{selected.length - 2}</span>
+            ) : null}
+          </span>
+        ) : null}
+        <span className="max-w-[10rem] truncate text-sm font-medium text-slate-700">{label}</span>
         <svg
           className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
           viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -371,36 +404,62 @@ function LocationDropdown({
         <div
           role="listbox"
           aria-label="Filter by location"
+          aria-multiselectable="true"
           className="absolute right-0 z-50 mt-1.5 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg ring-1 ring-black/5"
         >
           <div className="py-1">
-            {options.map((opt) => {
-              const isSelected = opt.value === value;
-              const dot = opt.value !== "__all__" ? LOCATION_DOT[opt.value] ?? "bg-slate-400" : null;
+            <button
+              role="option"
+              aria-selected={showAll}
+              type="button"
+              onClick={selectAll}
+              className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition ${
+                showAll ? "bg-blue-50 text-blue-700 font-medium" : "text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <span
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                  showAll ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 bg-white"
+                }`}
+                aria-hidden="true"
+              >
+                {showAll ? (
+                  <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 8l4 4 6-7" />
+                  </svg>
+                ) : null}
+              </span>
+              <span className="h-2 w-2 shrink-0 rounded-full border border-slate-300" aria-hidden="true" />
+              <span className="truncate">All locations</span>
+            </button>
+            {locations.map((loc) => {
+              const isChecked = !showAll && selected.includes(loc);
+              const dot = LOCATION_DOT[loc] ?? "bg-slate-400";
               return (
                 <button
-                  key={opt.value}
+                  key={loc}
                   role="option"
-                  aria-selected={isSelected}
+                  aria-selected={isChecked}
                   type="button"
-                  onClick={() => { onChange(opt.value); setOpen(false); }}
+                  onClick={() => toggleLocation(loc)}
                   className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm transition ${
-                    isSelected
-                      ? "bg-blue-50 text-blue-700 font-medium"
-                      : "text-slate-700 hover:bg-slate-50"
+                    isChecked ? "bg-blue-50 text-blue-700 font-medium" : "text-slate-700 hover:bg-slate-50"
                   }`}
                 >
-                  {dot ? (
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
-                  ) : (
-                    <span className="h-2 w-2 shrink-0 rounded-full border border-slate-300" aria-hidden="true" />
-                  )}
-                  <span className="truncate">{opt.label}</span>
-                  {isSelected && (
-                    <svg className="ml-auto h-4 w-4 shrink-0 text-blue-600" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M3 8l4 4 6-7" />
-                    </svg>
-                  )}
+                  <span
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                      isChecked ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 bg-white"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {isChecked ? (
+                      <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 8l4 4 6-7" />
+                      </svg>
+                    ) : null}
+                  </span>
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+                  <span className="truncate">{loc}</span>
                 </button>
               );
             })}
@@ -499,7 +558,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
   const [miniMonth, setMiniMonth] = useState(() => startOfMonth(new Date()));
   const [now, setNow] = useState(() => new Date());
   const [appointmentIndex, setAppointmentIndex] = useState<Record<string, { appointment_date: string; appointment_time: string | null }>>({});
-  const [selectedLocation, setSelectedLocation] = useState<string>("__all__");
+  const [selectedLocations, setSelectedLocations] = useState<string[]>([]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
@@ -570,13 +629,15 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
   }, [anchorDate, end, mode, start]);
 
   const visibleEntries = useMemo(() => entries.filter((entry) => {
-    if (selectedLocation !== "__all__") {
+    const filterActive =
+      selectedLocations.length > 0 && selectedLocations.length < locations.length;
+    if (filterActive) {
       const loc = entry.lead.preferred_location?.trim() ?? "";
-      if (loc !== selectedLocation) return false;
+      if (!selectedLocations.includes(loc)) return false;
     }
     if (mode === "month") return isSameMonth(entry.start, anchorDate) || isSameMonth(entry.start, start);
     return entry.start >= start && entry.start < end;
-  }), [anchorDate, entries, end, mode, selectedLocation, start]);
+  }), [anchorDate, entries, end, locations.length, mode, selectedLocations, start]);
 
   const scheduledEntries = visibleEntries.filter((entry) => entry.hasSchedule);
   const allDayEntries = scheduledEntries.filter((entry) => entry.isAllDay);
@@ -588,6 +649,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
   const goNext = () => setAnchorDate((current) => getViewNavigation(current, mode, 1));
 
   const dayWeekGridTemplate = `72px repeat(${days.length}, minmax(0, 1fr))`;
+  const timeGridRow = mode === "day" ? 1 : 2;
 
   return (
     <div className="flex min-h-[calc(100vh-80px)] flex-col bg-[#f0f4f8] px-3 py-4 md:px-6 md:py-6">
@@ -678,8 +740,8 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <LocationDropdown
                   locations={locations}
-                  value={selectedLocation}
-                  onChange={setSelectedLocation}
+                  selected={selectedLocations}
+                  onChange={setSelectedLocations}
                 />
 
                 <ViewDropdown mode={mode} onChange={setMode} />
@@ -747,41 +809,50 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
           </div>
             ) : (
               <div className="flex min-w-0 flex-1 flex-col">
-                <div className="w-full min-w-0 overflow-x-auto border-t border-slate-200">
+                <div className={`w-full min-w-0 overflow-x-auto border-t border-slate-200 ${mode === "day" ? "pt-3" : ""}`}>
                   <div
                     className="grid w-full min-w-0 border-slate-200"
                     style={{ gridTemplateColumns: dayWeekGridTemplate }}
                   >
-                    <div
-                      className="border-b border-r border-slate-200 bg-slate-50"
-                      style={{ gridColumn: 1, gridRow: 1 }}
-                    />
-                    {days.map((day, i) => {
+                    {mode !== "day" && (
+                      <div
+                        className="border-b border-r border-slate-200 bg-slate-50"
+                        style={{ gridColumn: 1, gridRow: 1 }}
+                      />
+                    )}
+                    {mode !== "day" && days.map((day, i) => {
                       const isLast = i === days.length - 1;
                       return (
                         <div
                           key={`hdr-${day.toISOString()}`}
-                          className={`border-b border-r border-slate-200 px-2 py-3 text-center ${isToday(day) ? "bg-blue-50" : "bg-white"} ${isLast ? "border-r-0" : ""}`}
+                          className={`border-b border-r border-slate-200 px-2 py-1.5 text-center ${isToday(day) ? "bg-blue-50" : "bg-white"} ${isLast ? "border-r-0" : ""}`}
                           style={{ gridColumn: i + 2, gridRow: 1 }}
                         >
-                          <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{format(day, "EEE")}</div>
-                          <div className={`mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold ${isToday(day) ? "bg-blue-600 text-white" : "text-slate-800"}`}>
+                          <div className="text-[10px] font-medium uppercase tracking-wide text-slate-500">{format(day, "EEE")}</div>
+                          <div className={`mt-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${isToday(day) ? "bg-blue-600 text-white" : "text-slate-800"}`}>
                             {format(day, "d")}
                           </div>
                         </div>
                       );
                     })}
 
-                    <div className="relative border-r border-slate-200 bg-white" style={{ gridColumn: 1, gridRow: 2 }}>
-                      {Array.from({ length: ((END_HOUR - START_HOUR) * 2) + 1 }).map((_, index) => {
-                        const minute = index * MINUTES_PER_SLOT;
+                    <div className="relative border-r border-slate-200 bg-white" style={{ gridColumn: 1, gridRow: timeGridRow }}>
+                      {Array.from({ length: ((END_HOUR - START_HOUR) * 60) / MINUTES_PER_SLOT }).map((_, index) => {
+                        const offsetMin = index * MINUTES_PER_SLOT;
+                        const slotHour = START_HOUR + Math.floor(offsetMin / 60);
+                        const slotMin = offsetMin % 60;
+                        const isHourMark = slotMin === 0;
                         return (
                           <div
-                            key={minute}
-                            className="flex items-start justify-end border-b border-slate-100 pr-2 text-[11px] tabular-nums text-slate-400"
+                            key={offsetMin}
+                            className={`flex items-center justify-end border-b border-slate-100 pr-1.5 text-[10px] leading-none tabular-nums ${
+                              isHourMark ? "font-semibold text-slate-500" : "font-normal text-slate-400"
+                            }`}
                             style={{ height: SLOT_HEIGHT }}
                           >
-                            {minute % 60 === 0 ? formatHourGutterLabel(START_HOUR + minute / 60) : ""}
+                            {isHourMark
+                              ? formatHourGutterLabel(slotHour)
+                              : formatHalfHourGutterLabel(slotHour)}
                           </div>
                         );
                       })}
@@ -797,7 +868,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                         <div
                           key={`col-${day.toISOString()}`}
                           className={`relative min-w-0 border-r border-slate-200 ${isToday(day) ? "bg-blue-50/30" : "bg-white"} ${isLast ? "border-r-0" : ""}`}
-                          style={{ gridColumn: i + 2, gridRow: 2, height: slots * SLOT_HEIGHT }}
+                          style={{ gridColumn: i + 2, gridRow: timeGridRow, height: slots * SLOT_HEIGHT }}
                         >
                           {Array.from({ length: slots }).map((_, index) => (
                             <div key={index} className="border-b border-slate-100" style={{ height: SLOT_HEIGHT }} />
@@ -823,7 +894,7 @@ export default function CalendarView({ leads, onLeadClick }: CalendarViewProps) 
                                 type="button"
                                 onClick={() => onLeadClick(stripNotesForCalendar(entry.lead))}
                                 aria-label={buildTimedEventAriaLabel(entry)}
-                                className={`absolute left-1 right-1 z-10 flex min-h-0 flex-col gap-0.5 rounded-md border px-2 py-1 text-left shadow-sm transition hover:brightness-95 ${theme.bg} ${theme.text} ${theme.border} ${height < SLOT_HEIGHT * 1.75 ? "text-[10px] leading-tight" : "text-[11px]"}`}
+                                className={`absolute left-1 right-1 z-10 flex min-h-0 flex-col gap-0 rounded-md border px-1.5 py-0.5 text-left shadow-sm transition hover:brightness-95 ${theme.bg} ${theme.text} ${theme.border} ${height < SLOT_HEIGHT * 1.75 ? "text-[9px] leading-tight" : "text-[10px]"}`}
                                 style={{ top, height }}
                               >
                                 <div className="truncate font-semibold leading-tight">{title}</div>
