@@ -1,0 +1,42 @@
+import { demoFetch } from './demo-data.ts';
+
+// Hybrid data source for the Rausch CRM.
+// REAL (Supabase via /api/crm): leads, inbound calls, appointments, lead workspace,
+//   stage moves (board drag / review resolve) and Add Lead.
+// DEMO (local, fictional): cadence editor, message templates, outreach assistant,
+//   administration — these have no Rausch backend yet.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isDemoId = (id: string) => id.startsWith('00000000-0000-4000-8000-');
+
+function real(url: string, options?: RequestInit) {
+  return fetch(url, { ...options, cache: 'no-store', credentials: 'same-origin' });
+}
+
+export async function dashboardFetch(url: string, options?: RequestInit): Promise<Response> {
+  const method = (options?.method ?? 'GET').toUpperCase();
+  const path = url.replace(/^\/api\/dashboard\/?/, '').split('?')[0].split('/').filter(Boolean);
+
+  if (path[0] === 'snapshot' && method === 'GET') {
+    const [liveResponse, demoResponse] = await Promise.all([real('/api/crm/snapshot', { signal: options?.signal }), demoFetch(url, options)]);
+    if (!liveResponse.ok) return liveResponse;
+    const [live, demo] = await Promise.all([liveResponse.json(), demoResponse.json()]);
+    return Response.json({ ...demo, ...live, cadence: demo.cadence, templates: demo.templates, providers: demo.providers });
+  }
+
+  if (path[0] === 'leads' && path.length === 1 && method === 'POST') {
+    return real('/api/crm/leads', options);
+  }
+
+  const leadId = path[0] === 'leads' || path[0] === 'review' ? path[1] : undefined;
+  if (leadId && UUID.test(leadId) && !isDemoId(leadId)) {
+    if (path[0] === 'leads' && path.length === 2 && method === 'GET') return real(`/api/crm/leads/${leadId}`, { signal: options?.signal });
+    if ((path[0] === 'leads' && path[2] === 'stage') || path[0] === 'review') {
+      const body = path[0] === 'review' ? JSON.stringify({ stage: 'cadence' }) : options?.body;
+      return real(`/api/crm/leads/${leadId}/stage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    }
+    return Response.json({ detail: 'This action is not connected for live Rausch leads yet.' }, { status: 409 });
+  }
+
+  return demoFetch(url, options);
+}

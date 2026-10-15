@@ -1,32 +1,20 @@
 import type { Metadata } from "next";
-import { Roboto } from "next/font/google";
 import "./globals.css";
 
-const roboto = Roboto({
-  subsets: ["latin"],
-  weight: ["400", "500", "700"],
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  title: "New Patient Inquiry | Rausch Physical Therapy & Wellness",
-  description:
-    "Request a callback or more information. Rausch Physical Therapy & Wellness — we will get back to you soon.",
-  icons: {
-    icon: [{ url: "/favicon.png", type: "image/png" }],
-    shortcut: "/favicon.png",
-    apple: "/favicon.png",
-  },
+  title: "Rausch Physical Therapy & Wellness | Perform Practice Solutions",
+  description: "New patient inquiries and the Rausch PT lead dashboard.",
+  icons: { icon: "/favicon.svg" },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`${roboto.className} min-h-screen`}>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Runs before paint: a saved dark preference must not flash white first. */}
+        <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('perform-theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}" }} />
+      </head>
+      <body>{children}</body>
     </html>
   );
 }

@@ -1,19 +1,16 @@
 import InquiryForm from "@/components/InquiryForm";
-import SiteFooter from "@/components/SiteFooter";
-import SiteHeader from "@/components/SiteHeader";
 
 export default function HomePage() {
   return (
-    <>
-      <SiteHeader />
-
-      <section className="bg-slate-50 py-12 sm:py-16">
-        <div className="mx-auto max-w-lg px-4 sm:px-6">
-          <InquiryForm />
-        </div>
-      </section>
-
-      <SiteFooter />
-    </>
+    <div className="public-page">
+      <header className="public-header">
+        <a className="client-logo" href="/" aria-label="Perform Practice Solutions"><span className="sr-only">Perform Practice Solutions</span></a>
+        <span className="public-clinic">Rausch Physical Therapy &amp; Wellness</span>
+      </header>
+      <main className="public-main">
+        <InquiryForm />
+      </main>
+      <footer className="demo-footer">Perform Practice Solutions · Rausch Physical Therapy &amp; Wellness</footer>
+    </div>
   );
 }

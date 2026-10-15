@@ -1,0 +1,16 @@
+import { buildRealLeadDetail } from "@/lib/crm";
+import { getAuthenticatedUser } from "@/lib/supabase-auth";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getAuthenticatedUser())) return Response.json({ detail: "Please sign in again." }, { status: 401 });
+  const { id } = await params;
+  try {
+    const detail = await buildRealLeadDetail(id);
+    return detail ? Response.json(detail, { headers: { "Cache-Control": "no-store" } }) : Response.json({ detail: "Lead not found." }, { status: 404 });
+  } catch (error) {
+    console.error("GET /api/crm/leads/[id] failed", error);
+    return Response.json({ detail: "The lead could not be loaded." }, { status: 500 });
+  }
+}

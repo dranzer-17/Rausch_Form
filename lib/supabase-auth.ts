@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 
-export function getAuthSupabaseServerClient() {
+export async function getAuthSupabaseServerClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -11,7 +11,7 @@ export function getAuthSupabaseServerClient() {
     );
   }
 
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
 
   return createServerClient(url, anonKey, {
     cookies: {
@@ -29,7 +29,7 @@ export function getAuthSupabaseServerClient() {
 }
 
 export async function getAuthenticatedUser() {
-  const supabase = getAuthSupabaseServerClient();
+  const supabase = await getAuthSupabaseServerClient();
   const {
     data: { user },
     error,
