@@ -3,8 +3,16 @@
 import { useState } from "react";
 import { PREFERRED_LOCATIONS, SERVICE_OPTIONS } from "@/lib/inquiry-schema";
 
-function formatPhoneInput(value: string) {
+const PHONE_COUNTRIES = [
+  { code: "US", dial: "+1", flag: "🇺🇸", placeholder: "(949) 555-0123", pattern: "\\(\\d{3}\\) \\d{3}-\\d{4}", title: "Enter your 10-digit US phone number." },
+  { code: "IN", dial: "+91", flag: "🇮🇳", placeholder: "98765 43210", pattern: "\\d{5} \\d{5}", title: "Enter your 10-digit Indian mobile number." },
+] as const;
+
+type PhoneCountry = (typeof PHONE_COUNTRIES)[number]["code"];
+
+function formatPhoneInput(value: string, country: PhoneCountry) {
   const digits = value.replace(/\D/g, "").slice(0, 10);
+  if (country === "IN") return digits.length <= 5 ? digits : `${digits.slice(0, 5)} ${digits.slice(5)}`;
   if (digits.length <= 3) return digits.length ? `(${digits}` : "";
   if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
@@ -17,6 +25,8 @@ function stripPhoneFormat(value: string) {
 export default function InquiryForm() {
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const [phoneCountry, setPhoneCountry] = useState<PhoneCountry>("US");
+  const country = PHONE_COUNTRIES.find((c) => c.code === phoneCountry) ?? PHONE_COUNTRIES[0];
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -29,7 +39,7 @@ export default function InquiryForm() {
     const payload = {
       full_name: String(fd.get("full_name") ?? ""),
       email: String(fd.get("email") ?? ""),
-      phone: `+1${stripPhoneFormat(String(fd.get("phone") ?? ""))}`,
+      phone: `${country.dial}${stripPhoneFormat(String(fd.get("phone") ?? ""))}`,
       service_of_interest: String(fd.get("service_of_interest") ?? ""),
       preferred_location: String(fd.get("preferred_location") ?? ""),
       source_campaign: String(fd.get("source_campaign") ?? ""),
@@ -90,18 +100,32 @@ export default function InquiryForm() {
           <label>
             <span>Phone number <em>*</em></span>
             <span className="phone-field">
-              <i>🇺🇸 +1</i>
+              <select
+                id="phone_country"
+                aria-label="Country code"
+                value={phoneCountry}
+                onChange={(e) => {
+                  const next = e.target.value as PhoneCountry;
+                  setPhoneCountry(next);
+                  const input = e.currentTarget.form?.elements.namedItem("phone");
+                  if (input instanceof HTMLInputElement) input.value = formatPhoneInput(input.value, next);
+                }}
+              >
+                {PHONE_COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code}>{c.flag} {c.dial}</option>
+                ))}
+              </select>
               <input
                 id="phone"
                 name="phone"
                 type="tel"
                 required
-                autoComplete="tel"
+                autoComplete="tel-national"
                 inputMode="numeric"
-                pattern="\(\d{3}\) \d{3}-\d{4}"
-                title="Enter your 10-digit US phone number."
-                placeholder="(949) 555-0123"
-                onInput={(e) => { e.currentTarget.value = formatPhoneInput(e.currentTarget.value); }}
+                pattern={country.pattern}
+                title={country.title}
+                placeholder={country.placeholder}
+                onInput={(e) => { e.currentTarget.value = formatPhoneInput(e.currentTarget.value, phoneCountry); }}
               />
             </span>
           </label>

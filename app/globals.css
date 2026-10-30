@@ -753,6 +753,8 @@ tr.row-booked td:first-child { border-left: 3px solid var(--green); }
 
 .phone-field { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); }
 .phone-field i { display: grid; place-items: center; padding: 0 11px; font-style: normal; font-weight: 600; color: var(--muted); background: #f4f6fa; border-right: 1px solid var(--line); }
+.phone-field select { flex: 0 0 auto; width: auto; border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 0 8px 0 11px; font-weight: 600; color: var(--muted); background: #f4f6fa; cursor: pointer; }
+.phone-field select:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
 .phone-field input { border: 0; border-radius: 0; flex: 1; min-width: 0; }
 .phone-field input:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
 .field-error { display: block; margin-top: 6px; color: #b42318; font-size: 12px; }
@@ -998,7 +1000,7 @@ button.assistant-logo:hover { box-shadow: 0 0 0 3px #0b50d033; }
 [data-theme="dark"] .toast { background: #0f4b30; }
 [data-theme="dark"] .drop-target { background: var(--soft-blue); }
 [data-theme="dark"] .client-logo { box-shadow: 0 0 0 1px var(--line); }
-[data-theme="dark"] .phone-preview p, [data-theme="dark"] .phone-field i, [data-theme="dark"] .cadence-event-table th { background: var(--paper-2); }
+[data-theme="dark"] .phone-preview p, [data-theme="dark"] .phone-field i, [data-theme="dark"] .phone-field select, [data-theme="dark"] .cadence-event-table th { background: var(--paper-2); }
 [data-theme="dark"] .cadence-event-table th { color: var(--muted); }
 [data-theme="dark"] .lead-avatar, [data-theme="dark"] .call-session > span, [data-theme="dark"] .call-session.selected, [data-theme="dark"] .cadence-event-table tbody tr.current { background: var(--soft-blue); }
 [data-theme="dark"] .transcript > div > b { background: #261f4d; color: #b7a8ff; }
