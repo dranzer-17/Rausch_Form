@@ -7,16 +7,13 @@ export const PREFERRED_LOCATIONS = [
   "Fort Fitness - Laguna Hills",
 ] as const;
 
-/** Matches primary offerings on https://rauschpt.net/ */
+/** Labels must stay exact: the backend matches on them. */
 export const SERVICE_OPTIONS = [
   "Physical Therapy",
-  "Rx Massage",
   "Pelvic Health PT",
+  "Rx Massage",
   "StretchFix",
-  "Wellness Program",
   "Chiropractic Services",
-  "General inquiry",
-  "Other",
 ] as const;
 
 const PHONE_PATTERN = /^\+?\d+$/;

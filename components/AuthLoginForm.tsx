@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 function safeNextPath(value: string) {
@@ -9,8 +8,17 @@ function safeNextPath(value: string) {
   return value;
 }
 
+const SIGN_IN_ATTEMPTS = 3;
+const SIGN_IN_TIMEOUT_MS = 20000;
+
+type SignInResult = { error: { status?: number; message: string } | null };
+
+// Resolves to null when the request takes too long, so the button never stays stuck.
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race<T | null>([promise.catch((): null => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+}
+
 export default function AuthLoginForm({ next }: { next: string }) {
-  const router = useRouter();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,14 +30,24 @@ export default function AuthLoginForm({ next }: { next: string }) {
     event.preventDefault();
     setError(null);
     setIsLoading(true);
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (signInError) {
-      setError(signInError.message || "Unable to sign in. Please check your credentials.");
-      setIsLoading(false);
-      return;
+    for (let attempt = 1; attempt <= SIGN_IN_ATTEMPTS; attempt++) {
+      const result = await withTimeout<SignInResult>(supabase.auth.signInWithPassword({ email: email.trim(), password }), SIGN_IN_TIMEOUT_MS);
+      if (result && !result.error) {
+        // Full page load so the new session cookie is sent with the dashboard request.
+        window.location.assign(safeNextPath(next));
+        return;
+      }
+      const status = result?.error?.status ?? 0;
+      // 4xx = wrong email/password etc. — retrying will not help.
+      if (result?.error && status >= 400 && status < 500) {
+        setError(result.error.message || "Unable to sign in. Please check your credentials.");
+        setIsLoading(false);
+        return;
+      }
+      if (attempt < SIGN_IN_ATTEMPTS) await new Promise((r) => setTimeout(r, attempt * 1500));
     }
-    router.replace(safeNextPath(next));
-    router.refresh();
+    setError("The sign-in server is slow or not responding right now. Please wait a minute and try again.");
+    setIsLoading(false);
   }
 
   return (

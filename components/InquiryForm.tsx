@@ -10,8 +10,26 @@ const PHONE_COUNTRIES = [
 
 type PhoneCountry = (typeof PHONE_COUNTRIES)[number]["code"];
 
+// Pasted numbers often carry the country code ("+91 98205 37790", "+1 949…") or a
+// leading trunk 0. Drop those so the last digits are not cut off at 10.
+function nationalDigits(value: string, country: PhoneCountry) {
+  let digits = value.replace(/\D/g, "");
+  const dial = (PHONE_COUNTRIES.find((c) => c.code === country) ?? PHONE_COUNTRIES[0]).dial.slice(1);
+  if (digits.length > 10 && digits.startsWith(dial)) digits = digits.slice(dial.length);
+  if (digits.length > 10 && digits.startsWith("0")) digits = digits.replace(/^0+/, "");
+  return digits.slice(0, 10);
+}
+
+// "+91…" / "+1…" in pasted text tells us the country; null when it is not clear.
+function countryFromPaste(text: string): PhoneCountry | null {
+  const compact = text.replace(/[^\d+]/g, "");
+  if (compact.startsWith("+91") || compact.startsWith("0091")) return "IN";
+  if (compact.startsWith("+1") || compact.startsWith("001")) return "US";
+  return null;
+}
+
 function formatPhoneInput(value: string, country: PhoneCountry) {
-  const digits = value.replace(/\D/g, "").slice(0, 10);
+  const digits = nationalDigits(value, country);
   if (country === "IN") return digits.length <= 5 ? digits : `${digits.slice(0, 5)} ${digits.slice(5)}`;
   if (digits.length <= 3) return digits.length ? `(${digits}` : "";
   if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
@@ -125,6 +143,13 @@ export default function InquiryForm() {
                 pattern={country.pattern}
                 title={country.title}
                 placeholder={country.placeholder}
+                onPaste={(e) => {
+                  const text = e.clipboardData.getData("text");
+                  const next = countryFromPaste(text) ?? phoneCountry;
+                  e.preventDefault();
+                  setPhoneCountry(next);
+                  e.currentTarget.value = formatPhoneInput(text, next);
+                }}
                 onInput={(e) => { e.currentTarget.value = formatPhoneInput(e.currentTarget.value, phoneCountry); }}
               />
             </span>
