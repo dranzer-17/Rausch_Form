@@ -129,7 +129,9 @@ button:disabled { cursor: not-allowed; }
 .secondary:hover:not(:disabled) { border-color: #9fb0c7; background: var(--paper-2); }
 .primary:disabled, .secondary:disabled { opacity: .55; cursor: not-allowed; }
 .full { width: 100%; }
-.pipeline { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 14px; }
+/* position: relative keeps the cards' absolute sr-only labels inside the board's
+   scroll box; without it they widen the whole page on narrow screens. */
+.pipeline { position: relative; display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 14px; }
 .pipeline-column { border: 1px solid var(--line); border-top: 3px solid var(--status); border-radius: 10px; min-height: 620px; background: var(--paper); overflow: hidden; box-shadow: var(--shadow-sm); }
 .pipeline-column > header { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 18px; background: color-mix(in srgb, var(--wash), white 46%); border-bottom: 1px solid var(--line); }
 .pipeline-column h2 { margin: 0; font-size: 18px; }
@@ -1380,3 +1382,97 @@ button.assistant-logo:hover { box-shadow: 0 0 0 3px #0b50d033; }
 }
 @media (max-width: 980px) { .public-header .client-logo, .login-card .login-logo { display: block; width: 150px; height: 50px; } }
 .public-page .demo-footer { text-align: center; padding: 18px 16px; }
+
+/* Phones (below tablet width). Tablet and desktop are untouched.
+   Rules: 16px side gutters, 44px tap targets, text never under 14px,
+   16px form inputs so iOS Safari does not zoom in on focus. */
+@media (max-width: 767px) {
+  /* Lead form + staff sign-in */
+  .public-header { padding-inline: 16px; }
+  .inquiry-card { padding: 20px 16px; }
+  .inquiry-head h1 { font-size: 24px; }
+  .inquiry-form.form-grid { gap: 18px; }
+  .form-grid label, .form-select-field, .inquiry-form em, .field-label { font-size: 14px; }
+  .form-grid input, .form-grid select, .login-card input, .field-label input { height: 48px; font-size: 16px; }
+  .inquiry-form .phone-field input { height: 46px; font-size: 16px; }
+  .phone-field select { min-width: 92px; font-size: 16px; }
+  .inquiry-actions .primary, .login-card .primary { width: 100%; min-height: 50px; font-size: 16px; }
+  .inquiry-success .secondary { min-height: 44px; }
+  .login-page { padding: 16px; }
+  .login-card { padding: 24px 20px; }
+  .login-error, .public-page .demo-footer, .demo-footer { font-size: 14px; }
+
+  /* Navigation: no icon rail on phones, just a menu button in the top bar
+     that opens the existing slide-in drawer. */
+  .app-shell, .app-shell.is-collapsed { grid-template-columns: minmax(0,1fr); }
+  .workspace { grid-column: 1; }
+  .app-shell:not(.mobile-menu-open) .sidebar { width: 64px; bottom: auto; background: transparent; }
+  .app-shell:not(.mobile-menu-open) .sidebar-header { height: 74px; flex-basis: 74px; flex-direction: row; justify-content: flex-start; padding: 0 0 0 16px; }
+  .app-shell:not(.mobile-menu-open) .sidebar .brand-mark, .app-shell:not(.mobile-menu-open) .sidebar nav { display: none; }
+  .app-shell:not(.mobile-menu-open) .sidebar .menu-button { width: 44px; height: 44px; border-color: var(--line); background: var(--paper); color: var(--ink); }
+  .app-shell .sidebar .brand-mark { min-height: 44px; }
+  .app-shell .sidebar nav span { font-size: 15px; }
+  .app-shell .nav-count { font-size: 14px; min-width: 26px; height: 26px; }
+  .topbar { min-height: 74px; padding: 12px 16px 12px 72px; }
+  .top-actions { gap: 8px; }
+  .top-actions .theme-toggle, .avatar { width: 44px; height: 44px; }
+  .account-menu > div > button { min-height: 44px; }
+  .demo-banner { padding: 10px 16px; }
+  .demo-banner button { min-height: 44px; padding: 0 12px; }
+  .content { padding: 20px 16px 80px; }
+
+  /* Assistant button: round icon only, so it does not cover content */
+  .assistant-fab { width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 50%; }
+  .assistant-fab-label { display: none; }
+
+  /* Tap targets */
+  .app-shell .primary, .app-shell .secondary, .app-shell .danger-button, .app-shell .page-heading .primary, .app-shell .select-menu-trigger { min-height: 44px; }
+  /* These have a 1px border around the tappable part, so 46px outside. */
+  .segmented, .search-field, .activity-search { height: 46px; min-height: 46px; }
+  .search-field input, .activity-search input { height: 44px; }
+  .text-action { display: inline-flex; align-items: center; min-height: 44px; }
+  .breadcrumbs { flex-wrap: wrap; row-gap: 0; }
+  .breadcrumbs a { display: inline-flex; align-items: center; min-height: 44px; }
+  .record-tabs a { display: inline-flex; align-items: flex-end; min-height: 44px; white-space: nowrap; }
+  .schedule-tabs button, .schedule-date-controls button, .schedule-reset, .appointment-detail-actions .primary, .appointment-detail-actions .secondary { min-height: 44px; }
+  .detail-close { width: 44px; height: 44px; }
+  .schedule-view-switch { width: 100%; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1px; background: var(--calendar-line); }
+  .schedule-view-switch button { min-height: 44px; border-right: 0; }
+  .schedule-view-switch button:not(.active) { background: var(--paper); }
+  .schedule-view-switch button:last-child:nth-child(3n+2) { grid-column: span 2; }
+
+  /* Lead board: each column is most of the screen wide and snaps into place;
+     long columns scroll inside themselves instead of stretching the page. */
+  .pipeline { grid-template-columns: repeat(5, 86%); align-items: start; scroll-snap-type: x mandatory; scroll-padding-inline: 0; }
+  .pipeline-column { min-height: 0; scroll-snap-align: start; }
+  .pipeline-column .lead-stack { max-height: 62vh; overflow-y: auto; overscroll-behavior: contain; }
+  .lead-card { min-height: 0; }
+
+  /* Lead list: the table turns into one card per lead */
+  .table-scroll.lead-list { overflow: visible; }
+  .lead-list table, .lead-list tbody { display: block; }
+  .lead-list thead { display: none; }
+  .lead-list tbody tr { position: relative; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px 12px; align-items: start; margin-bottom: 10px; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 10px; background: var(--paper); }
+  .lead-list tbody tr.row-new { border-left-color: var(--blue); }
+  .lead-list tbody tr.row-cadence { border-left-color: var(--indigo); }
+  .lead-list tbody tr.row-attention { border-left-color: var(--amber); }
+  .lead-list tbody tr.row-booked { border-left-color: var(--green); }
+  .lead-list td, .lead-list tr td:first-child { padding: 0; border: 0; }
+  .lead-list td:nth-child(3), .lead-list td:nth-child(4) { display: none; }
+  .lead-list td:nth-child(5) { grid-column: 1 / -1; }
+  .lead-list td:nth-child(6) { align-self: center; color: var(--muted); }
+  .lead-list .row-link { width: 44px; height: 44px; }
+  /* The whole card opens the lead. */
+  .lead-list .row-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+
+  /* Lead workspace */
+  .record-actions { grid-template-columns: 1fr; }
+  .record-actions > * { width: 100%; }
+  .next-action { flex-wrap: wrap; }
+  .next-action div { min-width: 0; flex: 1 1 calc(100% - 60px); }
+  .next-action .secondary { width: 100%; }
+
+  /* Text floor: 14px. !important because many desktop rules use tighter,
+     more specific selectors; this block is phone-only. */
+  .app-shell :is(small, th, time, label, .status-pill, .status-text, .primary, .secondary, .danger-button, .breadcrumbs, .breadcrumbs *, .page-heading p, .demo-banner p, .demo-banner strong, .demo-banner button, .practice-welcome p, .glance-stats span, .appointment-person span, .table-scroll td, .table-scroll a, .info-grid dt, .activity-panel-header p, .toggle-row b, .message span, .account-menu strong, .account-menu summary, .select-menu-trigger, .select-menu-trigger span, .pipeline-column header small, .appointment-details dt, .appointment-details dd, .appointment-confirmed, .schedule-demo-tag, .schedule-reset, .schedule-booking strong, .schedule-view-switch button, .schedule-date-controls button, .schedule-date-controls strong, .schedule-column-headings strong, .schedule-column-headings span, .schedule-occupancy span, .schedule-occupancy strong, .schedule-legend span, .schedule-hour-labels time) { font-size: 14px !important; }
+}
