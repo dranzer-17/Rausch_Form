@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
 import AuthLoginForm from "@/components/AuthLoginForm";
-import { getAuthenticatedUser } from "@/lib/supabase-auth";
+import { getAuthenticatedUser } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "Staff Sign In | Rausch PT · Perform Practice Solutions",
@@ -10,6 +10,8 @@ export const metadata: Metadata = {
 
 function safeNextPath(value: string | undefined) {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return "/crm-dashboard";
+  // Browsers treat "\\" like "/" and drop tabs/newlines, so "/\\evil" or "/<tab>/evil" would leave the site.
+  if (/[\\\x00-\x1f]/.test(value)) return "/crm-dashboard";
   return value;
 }
 

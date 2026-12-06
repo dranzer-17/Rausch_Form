@@ -13,7 +13,7 @@ import { demoLeadTypes, demoLocations } from './demo-config';
 import { resetDemo } from './demo-data';
 import { ModalShell, SelectMenu } from './dashboard-controls';
 import { AppointmentsPage } from './appointments-page';
-import { getSupabaseBrowserClient } from '@/lib/supabase-browser';
+import { useVisiblePolling } from './use-visible-polling';
 
 const statusMeta: Record<LeadStage, { label: string }> = {
   new: { label: 'New' },
@@ -24,6 +24,8 @@ const statusMeta: Record<LeadStage, { label: string }> = {
 };
 
 const locations = demoLocations;
+/** Call/SMS metrics cover only recent activity (server window: ACTIVITY_WINDOW_DAYS in lib/db.ts). */
+const ACTIVITY_WINDOW_LABEL = 'last 90 days';
 type DashboardAction = (path: string, method: string, body?: unknown, successMessage?: string) => Promise<Record<string, unknown> | null>;
 
 function actionFailureCopy(path: string) {
@@ -166,40 +168,23 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
     return () => media.removeEventListener('change', update);
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    function refresh() {
-      dashboardFetch('/api/dashboard/snapshot', { signal: controller.signal })
-        .then((response) => response.ok ? response.json() as Promise<Snapshot> : Promise.reject())
-        .then((data) => { setSnapshot(data); setSnapshotLoaded(true); setConnection('live'); })
-        .catch((error) => { if (error?.name !== 'AbortError') setConnection('offline'); });
-    }
-    refresh();
-    const interval = window.setInterval(() => { if (!document.hidden) refresh(); }, 20000);
-    const onVisible = () => { if (!document.hidden) refresh(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { controller.abort(); window.clearInterval(interval); document.removeEventListener('visibilitychange', onVisible); };
+  useVisiblePolling((signal) => {
+    dashboardFetch('/api/dashboard/snapshot', { signal })
+      .then((response) => response.ok ? response.json() as Promise<Snapshot> : Promise.reject())
+      .then((data) => { setSnapshot(data); setSnapshotLoaded(true); setConnection('live'); })
+      .catch((error) => { if (error?.name !== 'AbortError') setConnection('offline'); });
   }, [reloadKey]);
 
-  useEffect(() => {
-    if (!leadId) return;
+  useVisiblePolling((signal) => {
     const requestedLeadId = leadId;
-    const controller = new AbortController();
-    function refresh() {
-      dashboardFetch(`/api/dashboard/leads/${requestedLeadId}`, { signal: controller.signal })
-        .then((response) => {
-          if (response.status === 404) { router.replace('/leads'); throw new Error('lead not found'); }
-          return response.ok ? response.json() as Promise<LeadDetail> : Promise.reject();
-        })
-        .then((data) => { setDetail(data); setDetailError(null); })
-        .catch((error) => { if (error?.name !== 'AbortError' && error?.message !== 'lead not found') setDetailError(requestedLeadId); });
-    }
-    refresh();
-    const interval = window.setInterval(() => { if (!document.hidden) refresh(); }, 20000);
-    const onVisible = () => { if (!document.hidden) refresh(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { controller.abort(); window.clearInterval(interval); document.removeEventListener('visibilitychange', onVisible); };
-  }, [leadId, router, reloadKey]);
+    dashboardFetch(`/api/dashboard/leads/${requestedLeadId}`, { signal })
+      .then((response) => {
+        if (response.status === 404) { router.replace('/leads'); throw new Error('lead not found'); }
+        return response.ok ? response.json() as Promise<LeadDetail> : Promise.reject();
+      })
+      .then((data) => { setDetail(data); setDetailError(null); })
+      .catch((error) => { if (error?.name !== 'AbortError' && error?.message !== 'lead not found') setDetailError(requestedLeadId ?? null); });
+  }, [leadId, router, reloadKey], Boolean(leadId));
 
   function showNotice(message: string, tone: 'success' | 'error' = 'success') {
     setNotice({ message, tone });
@@ -290,7 +275,7 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
   }
 
   async function signOut() {
-    await getSupabaseBrowserClient().auth.signOut();
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     window.location.assign('/auth/login');
   }
 
@@ -549,8 +534,8 @@ function AnalyticsPage({ snapshot, loading }: { snapshot: Snapshot; loading: boo
   const movement = leadMovementSeries(snapshot);
   if (loading && !snapshot.leads.length) return <div aria-busy="true" aria-label="Loading analytics"><PageTitle title="Analytics" subtitle="Loading pipeline movement and outreach outcomes…" /><SkeletonTiles /><div className="two-col"><Panel title="Leads created · last 14 days"><SkeletonRows rows={4} /></Panel><Panel title="Cadence outcomes"><SkeletonRows rows={4} /></Panel></div><Panel title="Operational indicators"><SkeletonRows rows={3} /></Panel></div>;
   return <><PageTitle title="Analytics" subtitle="A concise view of pipeline movement and outreach outcomes." tools={<button className="primary" type="button" onClick={() => exportLeadReport(snapshot)}>Export report</button>} /><StatusTiles counts={snapshot.counts} />
-    <div className="two-col"><Panel title="Leads created · last 14 days">{movement.max === 0 ? <Empty title="No leads yet" body="Leads created in the last fourteen days will appear here." /> : <><div className="bar-chart" role="img" aria-label={`Leads created by day. Maximum ${movement.max}.`}>{movement.points.map((point)=><span className="bar" key={point.label} style={{height:`${Math.round(point.value / movement.max * 100)}%`}}><span className="sr-only">{point.label}: {point.value}</span></span>)}</div><div className="axis"><span>{movement.points[0]?.label}</span><span>{movement.points[movement.points.length-1]?.label}</span></div></>}</Panel><Panel title="Cadence outcomes"><Metric label="Calls reaching a person" value={pct(m?.calls_reached_rate)} width={`${m?.calls_reached_rate ?? 0}%`} /><Metric label="SMS confirmed delivered" value={pct(m?.messages_delivery_rate)} width={`${m?.messages_delivery_rate ?? 0}%`} /><Metric label="Booked" value={pct(m?.booked_rate)} width={`${m?.booked_rate ?? 0}%`} /><Metric label="Needs review" value={`${snapshot.counts.attention}`} width={`${m?.review_rate ?? 0}%`} tone="amber" /></Panel></div>
-    <Panel title="Operational indicators"><div className="metric-grid"><Stat label="Total leads" value={String(total)} trend={`${snapshot.counts.closed} closed`} /><Stat label="SMS sent" value={num(m?.messages_sent)} trend={`${num(m?.messages_delivered)} confirmed delivered`} /><Stat label="SMS awaiting confirmation" value={num(m?.messages_pending)} trend={m?.messages_failed ? `${m.messages_failed} failed` : "none failed"} /><Stat label="Calls completed" value={num(m?.calls_completed)} trend={pct(m?.calls_completion_rate)} /><Stat label="Review rate" value={pct(m?.review_rate)} trend={`${snapshot.counts.attention} of ${total}`} /></div></Panel></>;
+    <div className="two-col"><Panel title="Leads created · last 14 days">{movement.max === 0 ? <Empty title="No leads yet" body="Leads created in the last fourteen days will appear here." /> : <><div className="bar-chart" role="img" aria-label={`Leads created by day. Maximum ${movement.max}.`}>{movement.points.map((point)=><span className="bar" key={point.label} style={{height:`${Math.round(point.value / movement.max * 100)}%`}}><span className="sr-only">{point.label}: {point.value}</span></span>)}</div><div className="axis"><span>{movement.points[0]?.label}</span><span>{movement.points[movement.points.length-1]?.label}</span></div></>}</Panel><Panel title="Cadence outcomes"><Metric label={`Calls reaching a person · ${ACTIVITY_WINDOW_LABEL}`} value={pct(m?.calls_reached_rate)} width={`${m?.calls_reached_rate ?? 0}%`} /><Metric label={`SMS confirmed delivered · ${ACTIVITY_WINDOW_LABEL}`} value={pct(m?.messages_delivery_rate)} width={`${m?.messages_delivery_rate ?? 0}%`} /><Metric label="Booked" value={pct(m?.booked_rate)} width={`${m?.booked_rate ?? 0}%`} /><Metric label="Needs review" value={`${snapshot.counts.attention}`} width={`${m?.review_rate ?? 0}%`} tone="amber" /></Panel></div>
+    <Panel title="Operational indicators"><div className="metric-grid"><Stat label="Total leads" value={String(total)} trend={`${snapshot.counts.closed} closed`} /><Stat label={`SMS sent · ${ACTIVITY_WINDOW_LABEL}`} value={num(m?.messages_sent)} trend={`${num(m?.messages_delivered)} confirmed delivered`} /><Stat label="SMS awaiting confirmation" value={num(m?.messages_pending)} trend={m?.messages_failed ? `${m.messages_failed} failed` : "none failed"} /><Stat label={`Calls completed · ${ACTIVITY_WINDOW_LABEL}`} value={num(m?.calls_completed)} trend={pct(m?.calls_completion_rate)} /><Stat label="Review rate" value={pct(m?.review_rate)} trend={`${snapshot.counts.attention} of ${total}`} /></div></Panel></>;
 }
 
 function AdministrationPage({ snapshot }: { snapshot: Snapshot }) {

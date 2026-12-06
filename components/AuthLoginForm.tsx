@@ -1,25 +1,37 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
-import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { FormEvent, useState } from "react";
 
 function safeNextPath(value: string) {
   if (!value.startsWith("/") || value.startsWith("//")) return "/crm-dashboard";
+  // Browsers treat "\\" like "/" and drop tabs/newlines, so "/\\evil" or "/<tab>/evil" would leave the site.
+  if (/[\\\x00-\x1f]/.test(value)) return "/crm-dashboard";
   return value;
 }
 
 const SIGN_IN_ATTEMPTS = 3;
 const SIGN_IN_TIMEOUT_MS = 20000;
 
-type SignInResult = { error: { status?: number; message: string } | null };
+type SignInResult = { status: number; error?: string };
 
-// Resolves to null when the request takes too long, so the button never stays stuck.
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
-  return Promise.race<T | null>([promise.catch((): null => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+// Resolves to null on network error or timeout, so the button never stays stuck.
+async function postSignIn(email: string, password: string): Promise<SignInResult | null> {
+  try {
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
+    });
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    return { status: response.status, error: body.error };
+  } catch {
+    return null;
+  }
 }
 
 export default function AuthLoginForm({ next }: { next: string }) {
-  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -31,16 +43,15 @@ export default function AuthLoginForm({ next }: { next: string }) {
     setError(null);
     setIsLoading(true);
     for (let attempt = 1; attempt <= SIGN_IN_ATTEMPTS; attempt++) {
-      const result = await withTimeout<SignInResult>(supabase.auth.signInWithPassword({ email: email.trim(), password }), SIGN_IN_TIMEOUT_MS);
-      if (result && !result.error) {
+      const result = await postSignIn(email.trim(), password);
+      if (result?.status === 200) {
         // Full page load so the new session cookie is sent with the dashboard request.
         window.location.assign(safeNextPath(next));
         return;
       }
-      const status = result?.error?.status ?? 0;
-      // 4xx = wrong email/password etc. — retrying will not help.
-      if (result?.error && status >= 400 && status < 500) {
-        setError(result.error.message || "Unable to sign in. Please check your credentials.");
+      // 4xx = wrong email/password or too many tries; retrying will not help.
+      if (result && result.status >= 400 && result.status < 500) {
+        setError(result.error || "Unable to sign in. Please check your credentials.");
         setIsLoading(false);
         return;
       }

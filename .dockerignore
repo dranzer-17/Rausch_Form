@@ -1,0 +1,17 @@
+node_modules
+.next
+.git
+.gitignore
+.vscode
+.env
+.env*
+!.env.example
+*.log
+*.tsbuildinfo
+.DS_Store
+Dockerfile
+.dockerignore
+vercel.redirect.json
+VERCEL_REDIRECT.md
+README.md
+skill.md

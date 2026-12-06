@@ -1,6 +1,6 @@
 import type { LeadStage } from "@/components/dashboard/dashboard-data";
 import { buildRealLeadDetail, setLeadStage } from "@/lib/crm";
-import { getAuthenticatedUser } from "@/lib/supabase-auth";
+import { getAuthenticatedUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 const STAGES: LeadStage[] = ["new", "cadence", "attention", "booked", "closed"];

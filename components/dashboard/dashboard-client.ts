@@ -1,7 +1,7 @@
 import { demoFetch } from './demo-data.ts';
 
 // Hybrid data source for the Rausch CRM.
-// REAL (Supabase via /api/crm): leads, inbound calls, appointments, lead workspace,
+// REAL (Postgres via /api/crm): leads, inbound calls, appointments, lead workspace,
 //   stage moves (board drag / review resolve) and Add Lead.
 // DEMO (local, fictional): cadence editor, message templates, outreach assistant,
 //   administration — these have no Rausch backend yet.
@@ -13,12 +13,26 @@ function real(url: string, options?: RequestInit) {
   return fetch(url, { ...options, cache: 'no-store', credentials: 'same-origin' });
 }
 
+// Last body + ETag per live GET url. The server answers 304 (no body) when nothing changed.
+const lastLive = new Map<string, { etag: string; body: unknown }>();
+
+async function realGet(url: string, signal?: AbortSignal | null): Promise<Response> {
+  const cached = lastLive.get(url);
+  const response = await real(url, { signal, headers: cached ? { 'If-None-Match': cached.etag } : undefined });
+  if (response.status === 304 && cached) return Response.json(cached.body);
+  if (!response.ok) return response;
+  const body: unknown = await response.json();
+  const etag = response.headers.get('ETag');
+  if (etag) lastLive.set(url, { etag, body }); else lastLive.delete(url);
+  return Response.json(body);
+}
+
 export async function dashboardFetch(url: string, options?: RequestInit): Promise<Response> {
   const method = (options?.method ?? 'GET').toUpperCase();
   const path = url.replace(/^\/api\/dashboard\/?/, '').split('?')[0].split('/').filter(Boolean);
 
   if (path[0] === 'snapshot' && method === 'GET') {
-    const [liveResponse, demoResponse] = await Promise.all([real('/api/crm/snapshot', { signal: options?.signal }), demoFetch(url, options)]);
+    const [liveResponse, demoResponse] = await Promise.all([realGet('/api/crm/snapshot', options?.signal), demoFetch(url, options)]);
     if (!liveResponse.ok) return liveResponse;
     const [live, demo] = await Promise.all([liveResponse.json(), demoResponse.json()]);
     return Response.json({ ...demo, ...live, cadence: demo.cadence, templates: demo.templates, providers: demo.providers });
@@ -30,7 +44,7 @@ export async function dashboardFetch(url: string, options?: RequestInit): Promis
 
   const leadId = path[0] === 'leads' || path[0] === 'review' ? path[1] : undefined;
   if (leadId && UUID.test(leadId) && !isDemoId(leadId)) {
-    if (path[0] === 'leads' && path.length === 2 && method === 'GET') return real(`/api/crm/leads/${leadId}`, { signal: options?.signal });
+    if (path[0] === 'leads' && path.length === 2 && method === 'GET') return realGet(`/api/crm/leads/${leadId}`, options?.signal);
     if ((path[0] === 'leads' && path[2] === 'stage') || path[0] === 'review') {
       const body = path[0] === 'review' ? JSON.stringify({ stage: 'cadence' }) : options?.body;
       return real(`/api/crm/leads/${leadId}/stage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });

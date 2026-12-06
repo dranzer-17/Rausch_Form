@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { inquiryBodySchema } from "@/lib/inquiry-schema";
-import { insertLead } from "@/lib/supabase-server";
+import { insertLead } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
