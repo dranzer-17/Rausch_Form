@@ -1,7 +1,10 @@
-import type { CadenceStep } from './dashboard-data';
+import type { CadenceStep, CallSession } from './dashboard-data';
 
 export type CadenceEvent = Record<string, unknown>;
-export type CallSession = Record<string, unknown>;
+/** A call as cadence views need it. Demo calls also name the outreach step they ran for. */
+export type CadenceCall = Pick<CallSession, 'id' | 'started_at'> & { outreach_event_id?: string | number | null };
+
+const byStart = (a: CadenceCall, b: CadenceCall) => a.started_at.localeCompare(b.started_at) || a.id.localeCompare(b.id);
 
 export function splitCadenceRuns(events: CadenceEvent[]) {
   const batches = new Map<string, CadenceEvent[]>();
@@ -68,13 +71,13 @@ export function cadenceRunSummary(run: CadenceEvent[]) {
   } as const;
 }
 
-export function cadenceCallNames(events: CadenceEvent[], calls: CallSession[]) {
+export function cadenceCallNames(events: CadenceEvent[], calls: CadenceCall[]) {
   const eventRuns = new Map<string, number>();
   splitCadenceRuns(events).forEach((run, runIndex) => {
     for (const event of run) eventRuns.set(String(event.id), runIndex);
   });
 
-  const callsByRun = new Map<number, CallSession[]>();
+  const callsByRun = new Map<number, CadenceCall[]>();
   for (const call of calls) {
     const runIndex = eventRuns.get(String(call.outreach_event_id));
     if (runIndex === undefined) continue;
@@ -85,15 +88,22 @@ export function cadenceCallNames(events: CadenceEvent[], calls: CallSession[]) {
 
   const names = new Map<string, string>();
   for (const [runIndex, grouped] of callsByRun) {
-    grouped.sort((a, b) => {
-      const byTime = String(a.dialed_at ?? '').localeCompare(String(b.dialed_at ?? ''));
-      return byTime || String(a.id).localeCompare(String(b.id));
-    });
-    grouped.forEach((call, callIndex) => {
-      names.set(String(call.id), `Outreach ${runIndex + 1} · Call ${callIndex + 1}`);
+    grouped.sort(byStart).forEach((call, callIndex) => {
+      names.set(call.id, `Outreach ${runIndex + 1} · Call ${callIndex + 1}`);
     });
   }
   return names;
+}
+
+/** Call ids per outreach event, oldest call first, for the cadence step "View transcript" links. */
+export function callIdsByEvent(calls: CadenceCall[]) {
+  const grouped = new Map<string, string[]>();
+  for (const call of [...calls].sort(byStart)) {
+    if (call.outreach_event_id === null || call.outreach_event_id === undefined) continue;
+    const eventId = String(call.outreach_event_id);
+    grouped.set(eventId, [...(grouped.get(eventId) ?? []), call.id]);
+  }
+  return grouped;
 }
 
 export function reorderCadenceSteps(steps: CadenceStep[], from: number, to: number) {

@@ -1,0 +1,136 @@
+/* Appointments calendar. Builds on the .schedule-* / .appointment-details rules in
+   app/globals.css and uses only the shared theme variables, so dark mode follows. */
+
+/* ---- Heading ---- */
+.cal-live-tag { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding: 3px 10px; border-radius: 20px; background: color-mix(in srgb, var(--success-ink), transparent 88%); color: var(--success-ink); font-size: 11px; font-weight: 600; vertical-align: middle; }
+.cal-live-tag i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cal-inline-note { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-2); color: var(--ink-2); font-size: 12px; }
+
+/* ---- Toolbar ---- */
+.cal-date-input { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; }
+.cal-date-input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.cal-today-tag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 20px; background: var(--soft-blue); color: var(--accent-ink); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; }
+
+/* ---- Time grid (day + week) ---- */
+.cal-time-grid { --hour-height: 56px; min-width: 660px; }
+.cal-time-grid.is-week { min-width: 980px; }
+.cal-grid-header, .cal-grid-body { display: grid; grid-template-columns: 66px repeat(var(--columns), minmax(0, 1fr)); }
+.cal-grid-header { border-bottom: 1px solid var(--calendar-line); position: sticky; top: 0; z-index: 3; background: var(--paper); }
+.cal-grid-header > div { min-width: 0; min-height: 59px; padding: 12px 10px; border-left: 1px solid var(--calendar-line); }
+.cal-grid-header > div.is-today { background: var(--soft-blue); }
+/* Name (max 2 lines, full name in the title tooltip), then subtitle and meta stacked under it. */
+.cal-grid-header strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--ink); font-size: 13px; font-weight: 650; line-height: 17px; overflow-wrap: anywhere; }
+.cal-grid-header small, .cal-column-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 13px; }
+.cal-hour-labels time { display: flex; align-items: flex-start; justify-content: center; height: var(--hour-height); padding-top: 6px; border-bottom: 1px solid var(--calendar-line); color: var(--muted); font-size: 11px; }
+.cal-column { position: relative; border-left: 1px solid var(--calendar-line); background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hour-height) - 1px), var(--calendar-line) calc(var(--hour-height) - 1px), var(--calendar-line) var(--hour-height)); }
+.cal-block { position: absolute; z-index: 1; display: flex; }
+.cal-block:has(.selected) { z-index: 2; }
+
+/* ---- Visit card status styles ---- */
+.cal-card { min-height: 0; flex: 1; }
+.cal-card small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-card > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.schedule-booking.is-rescheduled { --booking-edge: var(--muted); --booking-fill: var(--paper-2); --booking-ink: var(--muted); border-style: dashed; opacity: .75; }
+.schedule-booking.is-rescheduled .cal-card-time { text-decoration: line-through; }
+.schedule-booking.is-cancelled { --booking-edge: var(--error-ink); --booking-fill: color-mix(in srgb, var(--error-ink), var(--paper) 90%); --booking-ink: var(--error-ink); }
+.schedule-booking.is-cancelled strong { text-decoration: line-through; }
+.is-week .schedule-booking { padding: 3px 6px; border-left-width: 3px; }
+.is-week .schedule-booking strong { font-size: 11px; line-height: 13px; }
+.is-week .schedule-booking small, .is-week .schedule-booking > span { font-size: 9px; line-height: 11px; }
+.schedule-booking.compact small { display: block; }
+
+/* ---- '+N more' ---- */
+.cal-more { position: absolute; right: 8px; z-index: 4; }
+.cal-more-pill { padding: 2px 8px; border: 0; border-radius: 20px; background: var(--ink); color: var(--paper); font-size: 10px; font-weight: 650; box-shadow: var(--shadow-sm); }
+.cal-more.holds-selection .cal-more-pill { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.cal-more-list { position: absolute; top: calc(100% + 4px); right: 0; min-width: 200px; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: var(--shadow-md); }
+.cal-more-list button { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; font-size: 12px; }
+.cal-more-list button:hover, .cal-more-list button.selected { background: var(--soft-blue); }
+.cal-more-list small { color: var(--muted); white-space: nowrap; }
+.cal-more-list .is-cancelled strong { text-decoration: line-through; color: var(--error-ink); }
+.cal-more-list .is-rescheduled { opacity: .7; }
+
+/* ---- Month ---- */
+.month-day.is-today .month-day-number { border-radius: 50%; background: var(--accent-ink); color: var(--paper); min-width: 24px; }
+.month-booking.is-rescheduled { background: var(--paper-2); color: var(--muted); text-decoration: line-through; }
+.month-booking.is-cancelled { background: color-mix(in srgb, var(--error-ink), var(--paper) 90%); color: var(--error-ink); text-decoration: line-through; }
+.month-booking.selected { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+.cal-month-more { display: block; margin-top: 3px; padding: 2px 4px; border: 0; background: transparent; color: var(--accent-ink); font-size: 10px; font-weight: 600; }
+
+/* ---- Agenda list ---- */
+.cal-agenda { min-height: 320px; }
+.cal-agenda section + section { border-top: 1px solid var(--calendar-line); }
+.cal-agenda h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 16px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 650; }
+.cal-agenda h3 small { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
+.cal-agenda h3 .cal-today-tag { margin-left: 0; }
+.cal-agenda ul { margin: 0; padding: 0; list-style: none; }
+.cal-agenda-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 14px; align-items: center; width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--calendar-line); border-left: 4px solid var(--accent-ink); background: transparent; color: var(--ink); text-align: left; }
+.cal-agenda li:first-child .cal-agenda-row { border-top: 0; }
+.cal-agenda-row:hover, .cal-agenda-row.selected { background: var(--soft-blue); }
+.cal-agenda-row time { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+.cal-agenda-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cal-agenda-main strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-agenda-main small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-agenda-row.is-rescheduled { border-left-color: var(--muted); opacity: .7; }
+.cal-agenda-row.is-rescheduled time { text-decoration: line-through; }
+.cal-agenda-row.is-cancelled { border-left-color: var(--error-ink); }
+.cal-agenda-row.is-cancelled strong { text-decoration: line-through; }
+
+/* ---- Status badge ---- */
+.cal-status { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.cal-status.is-scheduled { background: var(--soft-blue); color: var(--accent-ink); }
+.cal-status.is-rescheduled { background: var(--paper-2); color: var(--muted); }
+.cal-status.is-cancelled { background: color-mix(in srgb, var(--error-ink), var(--paper) 88%); color: var(--error-ink); }
+
+/* ---- Legend ---- */
+.cal-key { border: 1px solid transparent; }
+.cal-key.is-scheduled { background: var(--soft-blue); border-left: 4px solid var(--accent-ink); }
+.cal-key.is-rescheduled { background: var(--paper-2); border: 1px dashed var(--muted); }
+.cal-key.is-cancelled { background: color-mix(in srgb, var(--error-ink), var(--paper) 88%); border-left: 4px solid var(--error-ink); }
+
+/* ---- Details panel ---- */
+.cal-details dl { gap: 16px; }
+.cal-details .appointment-detail-actions { grid-template-columns: 1fr; }
+.cal-detail-note { margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: var(--paper-2); color: var(--ink-2); font-size: 12px; line-height: 1.5; }
+.cal-detail-note.is-cancelled { background: color-mix(in srgb, var(--error-ink), var(--paper) 90%); color: var(--error-ink); }
+.appointment-detail-actions .cal-detail-note { margin: 0; }
+.cal-link { padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cal-tebra-id { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cal-tebra-id code { padding: 2px 6px; border-radius: 4px; background: var(--paper-2); color: var(--ink); font-size: 12px; }
+.cal-copy { padding: 2px 10px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); color: var(--accent-ink); font-size: 11px; font-weight: 600; }
+.cal-copy:hover { border-color: var(--accent-ink); }
+
+/* ---- Phone: bottom sheet ---- */
+.cal-sheet-layer { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; }
+.cal-sheet-scrim { position: absolute; inset: 0; border: 0; background: color-mix(in srgb, var(--ink), transparent 55%); }
+.cal-details.is-sheet { position: relative; width: 100%; max-height: 82vh; overflow-y: auto; border-radius: 16px 16px 0 0; box-shadow: var(--shadow-md); animation: cal-sheet-in .18s ease-out; }
+.cal-details.is-sheet > header { position: sticky; top: 0; z-index: 1; background: inherit; }
+.cal-details.is-sheet .appointment-detail-actions { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+@keyframes cal-sheet-in { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cal-details.is-sheet { animation: none; } }
+
+@media (max-width: 699.98px) {
+  .cal-toolbar .schedule-date-controls { gap: 6px; }
+  .cal-date-input { flex: 1 1 130px; min-width: 130px; height: 44px; }
+  .cal-toolbar .schedule-date-controls strong { flex: 1 1 100%; margin-left: 0; }
+  .cal-agenda-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px; }
+  .cal-agenda-row time { grid-column: 1 / -1; }
+  .cal-agenda h3 { padding: 10px 12px; }
+  .cal-live-tag { margin: 6px 0 0; }
+}
+
+/* Tablet: keep the details beside the calendar instead of 1,000px below it. */
+@media (min-width: 700px) and (max-width: 1100px) {
+  .schedule-layout.with-details { grid-template-columns: minmax(0, 1fr) 260px; }
+  .cal-details dl, .cal-details .appointment-detail-actions { grid-template-columns: 1fr; }
+}
+
+/* Desktop: the details panel stays in view while the grid scrolls. Its bottom stops
+   above the floating Assistant button (24px offset + 56px button), and the extra
+   bottom padding lets the last action scroll clear of the button when the panel
+   is not yet stuck. */
+@media (min-width: 1101px) {
+  .cal-details:not(.is-sheet) { --fab-clearance: 96px; position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 16px - var(--fab-clearance)); overflow-y: auto; overscroll-behavior: contain; }
+  .cal-details:not(.is-sheet) .appointment-detail-actions { padding-bottom: var(--fab-clearance); }
+}
+

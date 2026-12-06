@@ -95,18 +95,122 @@ export type Metrics = {
   voice_seconds: number;
   voice_cost: number;
   calls_logged: number;
+  /** "Booked visits": appointments with status 'scheduled' (old rescheduled slots and cancels excluded). */
   booked_appointments: number;
   staff_handoffs: number;
   review_rate: number | null;
+  /** "Booked leads": share of leads in stage booked. */
   booked_rate: number | null;
+};
+
+// ---- Calendar (live Tebra visits mirrored in the appointments table) ----
+
+/** DB status normalised for the UI. NULL, confirmed, checked_in, etc. all read as 'scheduled'. */
+export type AppointmentStatus = 'scheduled' | 'rescheduled' | 'cancelled';
+
+/** An active clinic (table clinics). `label` is the lead-form location name. */
+export type Clinic = { name: string; tebra_location_id: number; label: string };
+
+/** A Tebra provider (table clinicians). */
+export type Clinician = { tebra_provider_id: number; full_name: string; degree: string | null; active: boolean };
+
+export type CalendarAppointment = {
+  id: string;
+  tebra_appointment_id: string | null;
+  lead_id: string | null;
+  /** '/leads/<uuid>', or null to hide "View case". */
+  case_href: string | null;
+  /** Display only; never log it. */
+  patient_name: string;
+  /** YYYY-MM-DD in clinic time. */
+  date: string;
+  start_utc: string;
+  end_utc: string;
+  duration_minutes: number;
+  /** Clinic.name, or 'Other location'. */
+  clinic: string;
+  clinician_id: number | null;
+  /** null -> UI shows 'Unassigned'. */
+  clinician_name: string | null;
+  /** 'evaluation' | 'follow_up' | raw value. */
+  visit_type: string;
+  /** 'Evaluation' | 'Follow up' | cleaned raw value. */
+  visit_label: string;
+  /** Case title, e.g. 'Physical Therapy'. */
+  service: string;
+  status: AppointmentStatus;
+  rescheduled_from_id: string | null;
+  rescheduled_to_id: string | null;
+  /** appointments.created_at */
+  booked_at: string | null;
+  booked_by: 'Outbound AI agent' | 'Inbound AI agent' | null;
+};
+
+// ---- Lead workspace: calls, texts, timeline ----
+
+/** 'rescheduled' / 'cancelled' come only from inbound calls that moved or cancelled a visit. */
+export type CallOutcome = 'booked' | 'rescheduled' | 'cancelled' | 'no_answer' | 'needs_staff' | 'answered';
+export type CallOutcomeLabel = 'Booked' | 'Rescheduled' | 'Cancelled' | 'No answer' | 'Needs staff' | 'Answered';
+
+export type TranscriptMessage = { role: 'agent' | 'patient'; text: string; at_seconds: number | null };
+
+export type CallSession = {
+  id: string;
+  direction: 'outbound' | 'inbound';
+  started_at: string;
+  /** null -> UI shows '—'. */
+  duration_seconds: number | null;
+  outcome: CallOutcome;
+  outcome_label: CallOutcomeLabel;
+  summary: string | null;
+  facts: Array<{ label: string; value: string }>;
+  /** Always null in Phase 1; filled once full transcripts are saved (Phase 2). */
+  transcript: TranscriptMessage[] | null;
+};
+
+/** One text in the lead's SMS thread (sms_conversations + notification_log). */
+export type LeadMessage = {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  occurred_at: string;
+  /** Text body when stored. Confirmation texts only have a log entry, so body is null. */
+  body: string | null;
+  /** Plain name of the text, e.g. 'Intro text', 'Booking confirmation'. */
+  label: string;
+  delivery_status: 'received' | 'delivered' | 'failed';
+  /** Plain-language reason when delivery_status is 'failed'. Never contains a phone number. */
+  failure_reason: string | null;
+};
+
+export type TimelineCategory = 'lead' | 'calls' | 'texts' | 'bookings' | 'staff';
+
+export type TimelineEntry = {
+  id: string;
+  category: TimelineCategory;
+  occurred_at: string;
+  title: string;
+  detail: string | null;
+  actor: string;
+  tone: 'default' | 'success' | 'danger' | 'warning';
+  /** e.g. View transcript / View in calendar. href is relative to the dashboard base. */
+  link: { label: string; href: string } | null;
 };
 
 export type Snapshot = {
   counts: Record<LeadStage, number>;
   leads: Lead[];
-  appointments: Array<Record<string, unknown>>;
+  /** All statuses, appointment_date >= appointments_from. */
+  appointments: CalendarAppointment[];
+  /**
+   * First day (YYYY-MM-DD, clinic time) the live calendar has data for: LA today minus
+   * APPOINTMENT_WINDOW_DAYS. Older visits exist only in Tebra. Absent before the first live load.
+   */
+  appointments_from?: string;
+  clinics: Clinic[];
+  clinicians: Clinician[];
   cadence: Array<Record<string, unknown>>;
   templates: Array<Record<string, unknown>>;
+  /** Demo only (cadence studio). */
   providers: Array<Record<string, unknown>>;
   system: Record<string, number>;
   metrics?: Metrics;
@@ -117,11 +221,19 @@ export type Snapshot = {
 export type LeadDetail = {
   lead: Record<string, unknown> & { id: string; full_name: string; display_id: string };
   events: Array<Record<string, unknown>>;
-  messages: Array<Record<string, unknown>>;
-  calls: Array<Record<string, unknown>>;
-  appointments: Array<Record<string, unknown>>;
+  /** Oldest first (chat order). */
+  messages: LeadMessage[];
+  /** Newest first. */
+  calls: CallSession[];
+  /** Newest first by start. */
+  appointments: CalendarAppointment[];
+  /** The visit the hero card shows (see pickNextVisit), or null. */
+  next_visit_id: string | null;
+  /** Newest first. Drives the Activity tab. */
+  timeline: TimelineEntry[];
   history: Array<Record<string, unknown>>;
-  activity: ActivityEntry[];
+  /** Demo store only (cadence/admin previews). Live details use `timeline`. */
+  activity?: ActivityEntry[];
   cadence_actions?: Array<Record<string, unknown>>;
   cadence_version?: CadenceVersion | null;
 };
@@ -148,6 +260,8 @@ export const emptySnapshot: Snapshot = {
   counts: { new: 0, cadence: 0, attention: 0, booked: 0, closed: 0 },
   leads: [],
   appointments: [],
+  clinics: [],
+  clinicians: [],
   cadence: [],
   templates: [],
   providers: [],

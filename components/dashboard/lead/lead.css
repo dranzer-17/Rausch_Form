@@ -1,0 +1,154 @@
+/* Lead workspace tabs: appointments, calls, activity and texts.
+   Uses the colour tokens from app/globals.css so both themes follow. */
+
+.panel-note { margin: -6px 0 12px; color: var(--muted); font-size: 12px; }
+
+/* ---- Status chips ---- */
+.outcome-chip, .visit-status { width: max-content; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.outcome-chip i, .visit-status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.outcome-chip.ok, .visit-status.scheduled { background: #ecfdf3; color: var(--success-ink); }
+.outcome-chip.muted { background: var(--paper-2); color: #475467; }
+.outcome-chip.warn, .visit-status.rescheduled { background: #fff6e5; color: var(--warning-ink); }
+.outcome-chip.info { background: var(--soft-blue); color: var(--accent-ink); }
+.outcome-chip.danger, .visit-status.cancelled { background: #fef3f2; color: var(--error-ink); }
+
+/* ---- Appointments tab ---- */
+.visit-hero { border: 1px solid #dbe3f0; border-radius: 14px; padding: 20px 22px; background: var(--surface); }
+.visit-hero > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.visit-kicker { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.visit-hero h3 { margin: 4px 0 2px; color: var(--ink); font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+.visit-time { margin: 0; color: var(--ink-2); font-size: 16px; }
+.visit-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; margin: 18px 0 6px; }
+.visit-facts dt { margin-bottom: 3px; color: var(--muted); font-size: 12px; }
+.visit-facts dd { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.visit-moved { display: inline-block; margin: 8px 0 0; padding: 7px 11px; border: 1px solid #f6d79e; border-radius: 8px; background: #fff8ec; color: var(--warning-ink); font-size: 13px; }
+.visit-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.visit-actions .primary { display: inline-flex; align-items: center; gap: 8px; }
+.visit-hero.cancelled h3, .visit-hero.cancelled .visit-time { color: var(--muted); text-decoration: line-through; }
+
+.visit-history { display: grid; gap: 8px; }
+.visit-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: inherit; transition: background-color .16s ease, border-color .16s ease; }
+a.visit-row:hover, a.visit-row:focus-visible { border-color: var(--accent-ink); background: #eef5ff; }
+.visit-row.current { border-color: var(--accent-ink); box-shadow: 0 0 0 3px #087ac41f; }
+.visit-row time { color: var(--accent-ink); font-size: 14px; font-weight: 650; }
+.visit-row > div { display: grid; gap: 2px; min-width: 0; }
+.visit-row strong { color: var(--ink); font-size: 14px; }
+.visit-row > div > span { color: var(--muted); font-size: 12px; }
+.visit-row .visit-row-moved { color: var(--warning-ink); }
+.visit-row-go { color: var(--accent-ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.visit-row.rescheduled { border-color: #f6e2bb; background: #fffaf2; opacity: .78; }
+.visit-row.rescheduled time { color: var(--warning-ink); text-decoration: line-through; }
+.visit-row.cancelled { opacity: .78; }
+.visit-row.cancelled time { color: var(--error-ink); text-decoration: line-through; }
+.visit-row-old { color: var(--muted); font-size: 12.5px; font-weight: 550; white-space: nowrap; }
+.visit-actions .visit-row-old { align-self: center; }
+
+/* ---- Calls tab ---- */
+.call-sessions-panel .call-session strong { font-size: 15px; }
+/* Desktop: a long call history scrolls inside its panel so the selected call's detail stays in view. */
+.call-session-list { position: relative; }
+@media (min-width: 1181px) {
+  .call-session-list { max-height: calc(100vh - 250px); min-height: 220px; margin-right: -8px; padding-right: 8px; overflow-y: auto; overscroll-behavior: contain; }
+}
+.call-session small { text-transform: none; }
+.call-detail { display: grid; gap: 14px; }
+.call-facts { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.call-facts.booked { border-color: #a9dfbd; background: #f0faf3; }
+.call-facts h3 { margin: 0 0 8px; color: var(--ink); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.call-facts.booked h3 { color: var(--success-ink); }
+.call-facts.rescheduled { border-color: #f6d79e; background: #fff8ec; }
+.call-facts.rescheduled h3 { color: var(--warning-ink); }
+.call-facts.cancelled { border-color: #f6c9c4; background: #fff5f4; }
+.call-facts.cancelled h3 { color: var(--error-ink); }
+.call-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 14px; margin: 0; }
+.call-facts dt { color: var(--muted); font-size: 12px; }
+.call-facts dd { margin: 0; color: var(--ink); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.call-facts .wide { grid-column: 1 / -1; }
+.call-facts .wide dd { font-weight: 400; line-height: 1.45; color: var(--ink-2); }
+.call-facts p { margin: 10px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.45; }
+
+.transcript-view { display: grid; gap: 10px; }
+.transcript-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.transcript-head h3 { margin: 0; font-size: 14px; }
+.transcript-head span { color: var(--muted); font-size: 12px; }
+.transcript-summary { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--paper-2); color: var(--ink-2); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+.transcript-note { margin: 0; color: var(--muted); font-size: 12px; }
+.transcript-chat { position: relative; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.transcript-chat.is-folded::after { content: ''; position: absolute; inset: auto 0 0; height: 64px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; }
+.transcript-bubble { max-width: 80%; padding: 6px 11px; border-radius: 12px; font-size: 13px; line-height: 1.4; }
+.transcript-bubble small { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
+.transcript-bubble.agent { align-self: flex-start; border-top-left-radius: 3px; background: #eef1ff; color: var(--ink); }
+.transcript-bubble.patient { align-self: flex-end; border-top-right-radius: 3px; background: var(--blue); color: #fff; }
+.transcript-bubble.patient small { color: #c9d2ff; }
+.transcript-toggle { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--accent-ink); font-size: 13px; font-weight: 650; }
+
+/* ---- Activity tab ---- */
+.timeline-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 14px; }
+.timeline-chips button { min-height: 34px; padding: 5px 12px; border: 1px solid #d6dbe8; border-radius: 999px; background: var(--paper); color: var(--ink-2); font-size: 13px; font-weight: 550; }
+.timeline-chips button.on { border-color: var(--navy); background: var(--navy); color: #fff; }
+.timeline-chips i { margin-left: 5px; font-style: normal; opacity: .65; }
+.timeline-list { position: relative; margin: 0; padding: 0 0 0 4px; list-style: none; }
+.timeline-list::before { content: ''; position: absolute; top: 8px; bottom: 8px; left: 17px; width: 2px; background: var(--line-2); }
+.timeline-row { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 0; }
+.timeline-dot { z-index: 1; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #64748b; color: #fff; font-size: 13px; font-weight: 700; }
+.timeline-row.calls .timeline-dot { background: #2563eb; }
+.timeline-row.texts .timeline-dot { background: #0e7fb8; }
+.timeline-row.bookings .timeline-dot { background: #15803d; }
+.timeline-row.staff .timeline-dot { background: #7c3aed; }
+.timeline-row.tone-danger .timeline-dot { background: #dc2626; }
+.timeline-row.tone-warning .timeline-dot { background: #b45309; }
+.timeline-title { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.timeline-title b { color: var(--ink); font-size: 14.5px; font-weight: 600; }
+.timeline-tag { padding: 1px 6px; border-radius: 4px; background: var(--paper-2); color: #475069; font-size: 11px; font-weight: 650; }
+.timeline-tag.success { background: #dcfce7; color: #166534; }
+.timeline-tag.danger { background: #fee2e2; color: #991b1b; }
+.timeline-tag.warning { background: #fff6e5; color: var(--warning-ink); }
+.timeline-detail { margin: 3px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.timeline-link { display: inline-block; margin-top: 3px; color: var(--accent-ink); font-size: 12.5px; font-weight: 600; }
+.timeline-link:hover { text-decoration: underline; }
+.timeline-row time { padding-top: 4px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+
+/* ---- SMS tab ---- */
+.conversation-layout .messages { min-height: 0; }
+.message-status { color: var(--muted); font-size: 11px; }
+.message-status.failed { color: var(--error-ink); font-weight: 650; }
+.message.failed p { box-shadow: inset 0 0 0 2px #f04438; }
+.message-placeholder { font-style: italic; }
+.sms-soon { display: flex; align-items: flex-start; gap: 12px; margin-top: 14px; padding: 16px 18px; border: 1px dashed #c7cfe3; border-radius: 10px; background: var(--surface); }
+.sms-soon > b { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--navy); color: #fff; font-size: 14px; }
+.sms-soon strong { display: block; color: var(--ink); font-size: 15px; }
+.sms-soon p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+
+/* ---- Cadence tab (live leads, read-only) ---- */
+.outreach-more { margin: 14px 0 0; font-size: 13.5px; font-weight: 600; }
+.outreach-more a { color: var(--accent-ink); }
+.outreach-more a:hover { text-decoration: underline; }
+.contact-rule { padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; }
+.contact-rule.off { background: var(--paper-2); color: var(--ink-2); }
+.contact-rule.on { background: #fee2e2; color: #991b1b; }
+
+/* ---- Dark theme ---- */
+[data-theme="dark"] .visit-hero, [data-theme="dark"] .call-facts { border-color: var(--line); background: var(--paper-2); }
+[data-theme="dark"] .call-facts.booked, [data-theme="dark"] .outcome-chip.ok, [data-theme="dark"] .visit-status.scheduled, [data-theme="dark"] .timeline-tag.success { border-color: #1f5a3a; background: #10301f; color: var(--success-ink); }
+[data-theme="dark"] .outcome-chip.warn, [data-theme="dark"] .call-facts.rescheduled, [data-theme="dark"] .visit-status.rescheduled, [data-theme="dark"] .visit-moved, [data-theme="dark"] .timeline-tag.warning { border-color: #5a4a1e; background: #3a2a10; color: var(--warning-ink); }
+[data-theme="dark"] .outcome-chip.danger, [data-theme="dark"] .visit-status.cancelled, [data-theme="dark"] .timeline-tag.danger, [data-theme="dark"] .contact-rule.on, [data-theme="dark"] .call-facts.cancelled { background: #3a1614; color: #ff9a8f; }
+[data-theme="dark"] a.visit-row:hover, [data-theme="dark"] a.visit-row:focus-visible { background: var(--paper-2); }
+[data-theme="dark"] .visit-row.rescheduled { border-color: #5a4a1e; background: #2a2114; }
+[data-theme="dark"] .transcript-bubble.agent { background: var(--soft-blue); }
+[data-theme="dark"] .timeline-tag { background: var(--paper-2); color: var(--ink-2); }
+[data-theme="dark"] .timeline-chips button.on { border-color: #2349bd; background: #2349bd; }
+
+/* ---- Phone ---- */
+@media (max-width: 760px) {
+  .visit-hero { padding: 16px; }
+  .visit-hero > header { flex-direction: column-reverse; gap: 8px; }
+  .visit-hero h3 { font-size: 22px; }
+  .visit-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .visit-actions > * { flex: 1 1 100%; justify-content: center; }
+  .visit-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .visit-row > div { grid-column: 1 / -1; grid-row: 2; }
+  .visit-row-go, .visit-row-old { grid-column: 1 / -1; }
+  .timeline-row { grid-template-columns: 30px minmax(0, 1fr); }
+  .timeline-row time { grid-column: 2; grid-row: 2; padding-top: 0; }
+  .transcript-bubble { max-width: 92%; }
+}

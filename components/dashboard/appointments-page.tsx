@@ -1,99 +1,202 @@
 'use client';
 
-import Link from './nav';
-import { useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import type { Snapshot } from './dashboard-data';
-import { ModalShell, SelectMenu } from './dashboard-controls';
-import { CLINIC_TZ, clinicDateTimeValue, clinicWallTimeToIso } from './display';
-import { appointmentFromRecord, appointmentMinutes, calendarDay, caseTitles, demoPractitioners, scheduleHours, shiftCalendarDay, type DemoAppointment } from './appointment-data';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useRouter, useSearchParams } from './nav';
+import type { CalendarAppointment, Snapshot } from './dashboard-data';
+import { AgendaList } from './calendar/AgendaList';
+import { AppointmentDetails } from './calendar/AppointmentDetails';
+import { ALL, CalendarFilters, CalendarToolbar, type FilterOption } from './calendar/CalendarToolbar';
+import { DayGrid } from './calendar/DayGrid';
+import { MonthGrid } from './calendar/MonthGrid';
+import { WeekGrid } from './calendar/WeekGrid';
+import { dayLabel, hoursText, UNASSIGNED } from './calendar/calendar-format';
+import {
+  AGENDA_DAYS, bookedHours, CLINIC_DAY_HOURS, clinicToday, hourRange, monthGridDays, shiftDay, shiftMonth, weekDays,
+} from './calendar/calendar-layout.ts';
+import { calendarHref, defaultCalendarView, isCalendarDate, parseCalendarParams, PHONE_MAX_WIDTH, type CalendarView } from './calendar/calendar-url.ts';
+import './calendar/calendar.css';
 
-type Action = (path: string, method: string, body?: unknown, message?: string) => Promise<Record<string, unknown> | null>;
-type View = 'Day' | 'Week' | 'Month' | 'Locations' | 'Capacity';
-type Draft = Partial<DemoAppointment> & { day: string; hour: number };
-const dateLabel = (day: string, options: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: CLINIC_TZ });
-const timeRange = (item: DemoAppointment) => clock(item.start_utc) + ' – ' + clock(new Date(Date.parse(item.start_utc) + item.duration_minutes * 60_000).toISOString());
-const initials = (name: string) => name.split(' ').map((part) => part[0]).slice(0, 2).join('');
-const practitionerName = (id: string) => demoPractitioners.find((item) => item.id === id)?.name ?? 'Demo practitioner';
-const tone = (item: DemoAppointment) => item.case_title === 'Knee' ? 'blue' : item.case_title === 'Hip' ? 'teal' : 'violet';
+// Read-only calendar of the visits the AI agents booked in Tebra. All state that
+// matters (date, view, selected visit) lives in the URL, so links open the right
+// visit, Back/Forward work, and the 60-second refresh never drops the selection.
 
-function PlusIcon() { return <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14" /></svg>; }
-function PreviousNextIcon({ next = false }: { next?: boolean }) { return <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={next ? 'm7 4 6 6-6 6' : 'm13 4-6 6 6 6'} /></svg>; }
-function AppointmentBlock({ item, selected, onSelect, compact = false }: { item: DemoAppointment; selected: boolean; onSelect: () => void; compact?: boolean }) {
-  return <button type="button" className={'schedule-booking ' + tone(item) + (selected ? ' selected' : '') + (compact ? ' compact' : '')} onClick={onSelect} aria-pressed={selected} title={timeRange(item) + ' PT · ' + item.case_title} aria-label={item.full_name + ', ' + item.case_title + ', ' + timeRange(item) + ' PT'}>
-    <small>{timeRange(item)}</small><strong>{item.full_name}</strong>{!compact && <span>{item.case_title}</span>}
-  </button>;
+const PHONE_QUERY = `(max-width: ${PHONE_MAX_WIDTH - 0.02}px)`;
+
+function useIsPhone(): boolean {
+  return useSyncExternalStore(
+    (onChange) => { const media = window.matchMedia(PHONE_QUERY); media.addEventListener('change', onChange); return () => media.removeEventListener('change', onChange); },
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => false,
+  );
 }
 
-export function AppointmentsPage({ snapshot, loading, action }: { snapshot: Snapshot; loading: boolean; action: Action }) {
-  const appointments = snapshot.appointments.map(appointmentFromRecord);
-  const [chosenDay, setChosenDay] = useState('');
-  const day = chosenDay || calendarDay(appointments[0]?.start_utc ?? new Date().toISOString());
-  const [mode, setMode] = useState<'Calendar' | 'List'>('Calendar');
-  const [view, setView] = useState<View>('Day');
-  const [caseTitle, setCaseTitle] = useState('all');
-  const [practitioner, setPractitioner] = useState('all');
-  const [selectedId, setSelectedId] = useState('');
-  const [detailsOpen, setDetailsOpen] = useState(true);
-  const detailsRef = useRef<HTMLElement>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const regionPractitioners = demoPractitioners.filter((item) => !snapshot.leads.length || snapshot.leads.some((lead) => lead.location === item.location));
-  const practitioners = regionPractitioners.filter((item) => practitioner === 'all' || item.id === practitioner);
-  const matching = appointments.filter((item) => (caseTitle === 'all' || item.case_title === caseTitle) && practitioners.some((person) => person.id === item.practitioner_id));
-  const weekday = new Date(day + 'T12:00:00Z').getUTCDay();
-  const weekStart = shiftCalendarDay(day, -((weekday + 6) % 7));
-  const monthStart = day.slice(0, 7) + '-01';
-  const monthWeekday = new Date(monthStart + 'T12:00:00Z').getUTCDay();
-  const monthGridStart = shiftCalendarDay(monthStart, -((monthWeekday + 6) % 7));
-  const periodDays = view === 'Week' ? Array.from({ length: 7 }, (_, index) => shiftCalendarDay(weekStart, index)) : view === 'Month' ? Array.from({ length: 42 }, (_, index) => shiftCalendarDay(monthGridStart, index)).filter((value) => value.slice(0, 7) === day.slice(0, 7)) : [day];
-  const visible = matching.filter((item) => periodDays.includes(calendarDay(item.start_utc)));
-  const hourStart = Math.min(9, ...visible.map((item) => Math.floor(appointmentMinutes(item) / 60)));
-  const hourEnd = Math.max(17, ...visible.map((item) => Math.ceil((appointmentMinutes(item) + item.duration_minutes) / 60)));
-  const displayedHours = Array.from({ length: hourEnd - hourStart }, (_, index) => hourStart + index);
-  const selected = visible.find((item) => item.id === selectedId) ?? visible[0];
-  const capacity = practitioners.length * 8 * periodDays.length;
-  const occupied = visible.reduce((total, item) => total + item.duration_minutes / 60, 0);
-  const bookedPercent = capacity ? Math.round(occupied / capacity * 100) : 0;
-  function choose(item: DemoAppointment) { setSelectedId(item.id); setDetailsOpen(true); if (window.matchMedia('(max-width: 1100px)').matches) requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })); }
-  function changeDate(direction: number) {
-    if (view === 'Month') { const next = new Date(monthStart + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + direction); setChosenDay(next.toISOString().slice(0, 10)); }
-    else setChosenDay(shiftCalendarDay(day, direction * (view === 'Week' ? 7 : 1)));
-  }
-  function newAppointment(slotDay = day, hour: number | undefined = undefined, practitionerId: string = practitioners[0]?.id ?? demoPractitioners[0].id) {
-    const availableHour = hour ?? scheduleHours.find((value) => !appointments.some((item) => item.practitioner_id === practitionerId && calendarDay(item.start_utc) === slotDay && appointmentMinutes(item) < (value + 1) * 60 && appointmentMinutes(item) + item.duration_minutes > value * 60)) ?? 9;
-    setDraft({ day: slotDay, hour: availableHour, practitioner_id: practitionerId, case_title: caseTitle === 'all' ? 'Knee' : caseTitle, duration_minutes: 60 });
-  }
-  const columns = view === 'Week' ? periodDays.map((value) => ({ key: value, day: value, title: dateLabel(value, { weekday: 'short', day: 'numeric' }), subtitle: 'All selected practitioners', practitionerId: undefined as string | undefined, records: visible.filter((item) => calendarDay(item.start_utc) === value) })) : practitioners.map((person) => ({ key: person.id, day, title: view === 'Locations' ? person.location : person.name, subtitle: view === 'Locations' ? person.name : person.location + ' · Demo practice', practitionerId: person.id as string | undefined, records: visible.filter((item) => item.practitioner_id === person.id) }));
-  const periodTitle = view === 'Month' ? dateLabel(monthStart, { month: 'long', year: 'numeric' }) : view === 'Week' ? dateLabel(weekStart, { month: 'short', day: 'numeric' }) + ' – ' + dateLabel(shiftCalendarDay(weekStart, 6), { month: 'short', day: 'numeric', year: 'numeric' }) : dateLabel(day);
+/** Today in clinic time, refreshed every minute so the page rolls over at LA midnight. */
+function useClinicToday(): string {
+  const [today, setToday] = useState(clinicToday);
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(clinicToday()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return today;
+}
 
-  return <div className="appointments-workspace">
-    <div className="page-heading"><div><h1>Appointments</h1><p>Your team’s schedule, in one place. <span className="schedule-demo-tag">Demo schedule</span></p></div><button className="primary" type="button" onClick={() => newAppointment()} disabled={loading || !snapshot.leads.length}><PlusIcon /> New appointment</button></div>
-    <div className="schedule-tabs" role="tablist" aria-label="Appointment display">{(['Calendar', 'List'] as const).map((item) => <button type="button" role="tab" aria-selected={mode === item} key={item} className={mode === item ? 'active' : ''} onClick={() => setMode(item)}>{item}</button>)}</div>
-    <div className="schedule-filters"><label>Case title:<SelectMenu ariaLabel="Filter appointments by case" value={caseTitle} onChange={setCaseTitle} options={[{ value: 'all', label: 'All cases' }, ...caseTitles.map((item) => ({ value: item, label: item }))]} /></label><label>Practitioner:<SelectMenu ariaLabel="Filter appointments by practitioner" value={practitioner} onChange={setPractitioner} options={[{ value: 'all', label: 'All practitioners' }, ...regionPractitioners.map((item) => ({ value: item.id, label: item.name }))]} /></label><button className="schedule-reset" type="button" onClick={() => { setCaseTitle('all'); setPractitioner('all'); }}>Reset filters</button></div>
-    <div className={'schedule-layout' + (detailsOpen ? ' with-details' : '')}>
-      <section className="schedule-panel" aria-label="Appointment calendar">
-        <div className="schedule-toolbar"><div className="schedule-date-controls"><button className="secondary" type="button" onClick={() => setChosenDay(calendarDay())}>Today</button><button className="secondary icon-button" type="button" aria-label="Previous period" onClick={() => changeDate(-1)}><PreviousNextIcon /></button><button className="secondary icon-button" type="button" aria-label="Next period" onClick={() => changeDate(1)}><PreviousNextIcon next /></button><strong>{periodTitle}</strong><small>Times shown in PT</small></div><div className="schedule-view-switch" aria-label="Calendar period">{(['Day', 'Week', 'Month', 'Locations', 'Capacity'] as View[]).map((item) => <button type="button" aria-pressed={view === item} className={view === item ? 'active' : ''} key={item} onClick={() => setView(item)}>{item}</button>)}</div></div>
-        <div className="schedule-occupancy"><strong>{visible.length} appointments</strong><span>{Math.round(occupied * 100) / 100} / {capacity} slots booked</span><meter min={0} max={100} value={bookedPercent} aria-label="Schedule capacity booked" /><small>{bookedPercent}% booked</small></div>
-        {loading ? <div className="schedule-loading" role="status">Loading the demo schedule…</div> : mode === 'List' ? <div className="schedule-list-scroll"><table className="schedule-list"><thead><tr>{['Date & time', 'Lead', 'Case title', 'Practitioner', 'Location', 'Status'].map((head) => <th key={head}>{head}</th>)}</tr></thead><tbody>{visible.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''}><td>{dateLabel(calendarDay(item.start_utc), { month: 'short', day: 'numeric' })}<small>{timeRange(item)} PT</small></td><td><button type="button" onClick={() => choose(item)}>{item.full_name}</button></td><td>{item.case_title}</td><td>{practitionerName(item.practitioner_id)}</td><td>{item.location}</td><td><span className="appointment-confirmed">Confirmed</span></td></tr>)}</tbody></table>{!visible.length && <div className="schedule-empty"><strong>No matching appointments</strong><p>Choose another date or reset the filters.</p></div>}</div> : view === 'Month' ? <div className="schedule-month"><div className="month-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label) => <span key={label}>{label}</span>)}</div><div className="month-grid">{Array.from({ length: 42 }, (_, index) => { const value = shiftCalendarDay(monthGridStart, index); const records = matching.filter((item) => calendarDay(item.start_utc) === value); return <div key={value} className={'month-day' + (value.slice(0, 7) !== day.slice(0, 7) ? ' outside' : '')}><button type="button" className="month-day-number" aria-label={'Open ' + dateLabel(value)} onClick={() => { setChosenDay(value); setView('Day'); }}>{Number(value.slice(8))}</button>{records.slice(0, 3).map((item) => <button type="button" className={'month-booking ' + tone(item)} key={item.id} onClick={() => { setChosenDay(value); setView('Day'); choose(item); }}>{clock(item.start_utc)} · {item.full_name}</button>)}{records.length > 3 && <button className="schedule-reset" type="button" onClick={() => { setChosenDay(value); setView('Day'); }}>+{records.length - 3} more</button>}</div>; })}</div></div> : view === 'Capacity' ? <div className="schedule-capacity"><h2>Practitioner capacity</h2><p>{dateLabel(day)} · Eight hours per practitioner</p>{practitioners.map((person) => { const records = visible.filter((item) => item.practitioner_id === person.id); const hours = records.reduce((sum, item) => sum + item.duration_minutes / 60, 0); return <article key={person.id}><div><strong>{person.name}</strong><span>{person.location}</span></div><meter min="0" max="8" value={hours} aria-label={person.name + ' booked hours'} /><span>{hours} / 8 hours booked</span><small>{Math.round(hours / 8 * 100)}%</small></article>; })}</div> : <div className="schedule-grid-scroll"><div className={'schedule-grid ' + (view === 'Week' ? 'week-grid' : '')} style={{ '--columns': columns.length || 1 } as CSSProperties}>
-          <div className="schedule-grid-header"><span /><div className="schedule-column-headings">{columns.map((column) => <div key={column.key}><strong>{column.title}</strong><small>{column.subtitle}</small><span>{column.records.reduce((sum, item) => sum + item.duration_minutes / 60, 0)} / {view === 'Week' ? practitioners.length * 8 : 8} booked</span></div>)}</div></div>
-          <div className="schedule-grid-body"><div className="schedule-hour-labels">{displayedHours.map((hour) => <time key={hour}>{hour > 12 ? hour - 12 : hour} {hour >= 12 ? 'PM' : 'AM'}</time>)}</div><div className="schedule-columns">{columns.map((column) => <div className="schedule-column" key={column.key}>{displayedHours.map((hour) => { const records = column.records.filter((item) => appointmentMinutes(item) < (hour + 1) * 60 && appointmentMinutes(item) + item.duration_minutes > hour * 60); const occupiedByHiddenBooking = appointments.some((item) => calendarDay(item.start_utc) === column.day && (column.practitionerId ? item.practitioner_id === column.practitionerId : practitioners.some((person) => person.id === item.practitioner_id)) && appointmentMinutes(item) < (hour + 1) * 60 && appointmentMinutes(item) + item.duration_minutes > hour * 60); return <div className="schedule-hour-cell" key={hour}>{view === 'Week' ? records.filter((item) => Math.floor(appointmentMinutes(item) / 60) === hour).map((item) => <AppointmentBlock key={item.id} item={item} selected={selected?.id === item.id} compact onSelect={() => choose(item)} />) : null}{!records.length && (occupiedByHiddenBooking ? <span className="schedule-filtered-slot">Booked · filtered</span> : <button type="button" className="schedule-open-slot" aria-label={'New appointment ' + column.title + ', ' + dateLabel(column.day) + ', ' + hour + ':00 PT'} onClick={() => newAppointment(column.day, hour, column.practitionerId)}><PlusIcon /></button>)}</div>; })}{view !== 'Week' && column.records.map((item) => <div key={item.id} className="schedule-booking-position" style={{ top: (appointmentMinutes(item) - hourStart * 60) / 60 * 56 + 3, height: item.duration_minutes / 60 * 56 - 6 }}><AppointmentBlock item={item} selected={selected?.id === item.id} compact={item.duration_minutes < 60} onSelect={() => choose(item)} /></div>)}</div>)}</div></div>
-        </div>{!columns.length && <div className="schedule-empty"><strong>No practitioners match this location</strong><p>Reset the practitioner filter or choose All Locations.</p></div>}</div>}
-        <footer className="schedule-legend"><span><i className="booked-key" /> Confirmed</span><span><i className="open-key" /> Open slot</span><small>Illustrative bookings · schedule times and capacity are simulated.</small></footer>
-      </section>
-      {detailsOpen && <aside ref={detailsRef} className="appointment-details" aria-label="Appointment details"><header><h2>Appointment details</h2><button type="button" className="detail-close" aria-label="Close appointment details" onClick={() => setDetailsOpen(false)}><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" /></svg></button></header>{selected ? <><div className="appointment-person-heading"><span>{initials(selected.full_name)}</span><div><h3>{selected.full_name}</h3><span className="appointment-confirmed">Confirmed</span></div></div><dl><div><dt>Case title:</dt><dd>{selected.case_title}</dd></div><div><dt>Practitioner:</dt><dd>{practitionerName(selected.practitioner_id)}</dd></div><div><dt>Location:</dt><dd>{selected.location} · Rausch PT</dd></div><div><dt>Date:</dt><dd>{dateLabel(calendarDay(selected.start_utc), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</dd></div><div><dt>Time:</dt><dd>{timeRange(selected)} PT</dd></div><div><dt>Duration:</dt><dd>{selected.duration_minutes} minutes</dd></div></dl><div className="appointment-detail-actions"><Link className="primary full" href={'/leads/' + selected.lead_id}>View case</Link><button className="secondary full" type="button" onClick={() => setDraft({ ...selected, day: calendarDay(selected.start_utc), hour: Math.floor(appointmentMinutes(selected) / 60) })}>Edit appointment</button></div></> : <div className="schedule-empty"><strong>Choose an appointment</strong><p>Select a booking to view its details, or add one in an open slot.</p></div>}</aside>}
+const clinicianKey = (item: CalendarAppointment) =>
+  item.clinician_id != null ? `id:${item.clinician_id}` : item.clinician_name ? `name:${item.clinician_name}` : 'unassigned';
+
+function filterOptions(appointments: CalendarAppointment[]): { services: FilterOption[]; clinicians: FilterOption[] } {
+  const services = new Map<string, string>();
+  const clinicians = new Map<string, string>();
+  for (const item of appointments) {
+    if (item.service) services.set(item.service, item.service);
+    clinicians.set(clinicianKey(item), item.clinician_name ?? UNASSIGNED);
+  }
+  const sorted = (map: Map<string, string>) => [...map].map(([value, label]) => ({ value, label })).sort((a, b) =>
+    Number(a.value === 'unassigned') - Number(b.value === 'unassigned') || a.label.localeCompare(b.label));
+  return { services: sorted(services), clinicians: sorted(clinicians) };
+}
+
+function periodDays(view: CalendarView, date: string): string[] {
+  if (view === 'week') return weekDays(date);
+  if (view === 'month') return monthGridDays(date).filter((day) => day.slice(0, 7) === date.slice(0, 7));
+  if (view === 'list') return Array.from({ length: AGENDA_DAYS }, (_, index) => shiftDay(date, index));
+  return [date];
+}
+
+function periodTitle(view: CalendarView, days: string[]): string {
+  const first = days[0];
+  const last = days[days.length - 1];
+  if (view === 'month') return dayLabel(first, { month: 'long', year: 'numeric' });
+  if (view === 'day') return dayLabel(first, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return `${dayLabel(first, { month: 'short', day: 'numeric' })} – ${dayLabel(last, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+}
+
+function stepDate(view: CalendarView, date: string, direction: -1 | 1): string {
+  if (view === 'month') return shiftMonth(date, direction);
+  if (view === 'week') return shiftDay(date, direction * 7);
+  if (view === 'list') return shiftDay(date, direction * AGENDA_DAYS);
+  return shiftDay(date, direction);
+}
+
+/**
+ * Inline note above the calendar: the period reaches back before the data window
+ * (those visits are only in Tebra), or a linked ?appt is not in the loaded data.
+ */
+function calendarNotice({ days, windowStart, missingVisit }: { days: string[]; windowStart: string | undefined; missingVisit: boolean }): string | null {
+  if (windowStart && days[0] < windowStart) {
+    return `The calendar shows visits from ${dayLabel(windowStart, { month: 'short', day: 'numeric', year: 'numeric' })}. Older visits are in Tebra.`;
+  }
+  return missingVisit ? 'That visit is not in the calendar window.' : null;
+}
+
+export function AppointmentsPage({ snapshot, loading }: { snapshot: Snapshot; loading: boolean }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const today = useClinicToday();
+  const isPhone = useIsPhone();
+  const [service, setService] = useState(ALL);
+  const [clinician, setClinician] = useState(ALL);
+
+  const appointments = snapshot.appointments;
+  const byId = useMemo(() => new Map(appointments.map((item) => [item.id, item])), [appointments]);
+  const options = useMemo(() => filterOptions(appointments), [appointments]);
+  const clinicNames = useMemo(() => new Set(snapshot.clinics.map((clinic) => clinic.name)), [snapshot.clinics]);
+
+  const params = parseCalendarParams(new URLSearchParams(searchParams.toString()), today);
+  const selected = params.appt ? byId.get(params.appt) ?? null : null;
+  // ?appt without ?date opens on the visit's own day.
+  const date = !isCalendarDate(searchParams.get('date')) && selected ? selected.date : params.date;
+  const view = params.view ?? defaultCalendarView(isPhone);
+  const days = periodDays(view, date);
+
+  // Controls rewrite the URL in place; links from other pages push a new entry.
+  function navigate(next: { date?: string; appt?: string | null; view?: CalendarView }) {
+    router.replace(calendarHref({
+      date: next.date ?? date,
+      appt: (next.appt === undefined ? params.appt : next.appt) ?? undefined,
+      view: next.view ?? params.view ?? undefined,
+    }), { scroll: false });
+  }
+  // Opening a visit outside the shown period moves the calendar to its day (e.g. 'Moved to Dec 9' from Dec 8).
+  const select = (id: string) => {
+    const target = byId.get(id)?.date;
+    navigate({ appt: id, date: target && (target < days[0] || target > days[days.length - 1]) ? target : undefined });
+  };
+  const closeDetails = () => navigate({ appt: null });
+
+  // Bring a linked or newly chosen visit into view once it is on screen.
+  // Keyed on the id, not the object, so the 60-second refresh does not scroll the page again.
+  const selectedId = selected?.id ?? null;
+  useEffect(() => {
+    if (!selectedId || loading) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`.appointments-workspace [data-appointment-id="${CSS.escape(selectedId)}"]`);
+      target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId, loading, view, date]);
+
+  const matching = appointments.filter((item) => (service === ALL || item.service === service) && (clinician === ALL || clinicianKey(item) === clinician));
+  const inPeriod = matching.filter((item) => item.date >= days[0] && item.date <= days[days.length - 1]);
+  const scheduledCount = inPeriod.filter((item) => item.status === 'scheduled').length;
+  const booked = bookedHours(inPeriod);
+  const clinicHours = Math.max(snapshot.clinics.length, 1) * CLINIC_DAY_HOURS * days.length;
+  const bookedPercent = clinicHours ? Math.min(100, Math.round(booked / clinicHours * 100)) : 0;
+  const range = hourRange(inPeriod);
+  const showSheet = Boolean(selected) && isPhone;
+  const notice = calendarNotice({ days, windowStart: snapshot.appointments_from, missingVisit: Boolean(params.appt && !selected && !loading) });
+  const resetFilters = () => { setService(ALL); setClinician(ALL); };
+
+  let body;
+  if (loading && !appointments.length) body = <div className="schedule-loading" role="status">Loading appointments…</div>;
+  else if (view === 'list') body = <AgendaList start={date} today={today} items={matching} selectedId={selectedId} onSelect={select} byId={byId} />;
+  else if (view === 'month') body = <MonthGrid anchor={date} today={today} items={matching} selectedId={selectedId} onSelect={select} onOpenDay={(day) => navigate({ date: day, view: 'day' })} />;
+  else if (view === 'week') body = <WeekGrid days={days} today={today} items={inPeriod} range={range} selectedId={selectedId} onSelect={select} byId={byId} />;
+  else body = <DayGrid clinics={snapshot.clinics} items={inPeriod} range={range} selectedId={selectedId} onSelect={select} byId={byId} />;
+
+  return (
+    <div className="appointments-workspace">
+      <div className="page-heading">
+        <div>
+          <h1>Appointments</h1>
+          <p>Visits the AI agents booked in Tebra. <span className="cal-live-tag"><i aria-hidden="true" />Live data</span></p>
+        </div>
+      </div>
+      <div className="schedule-tabs" role="tablist" aria-label="Appointment display">
+        {(['calendar', 'list'] as const).map((mode) => {
+          const active = mode === 'list' ? view === 'list' : view !== 'list';
+          return <button type="button" role="tab" aria-selected={active} key={mode} className={active ? 'active' : ''} onClick={() => { if (!active) navigate({ view: mode === 'list' ? 'list' : 'day' }); }}>{mode === 'list' ? 'List' : 'Calendar'}</button>;
+        })}
+      </div>
+      <CalendarFilters service={service} services={options.services} clinician={clinician} clinicians={options.clinicians} onService={setService} onClinician={setClinician} onReset={resetFilters} />
+      {notice && <p className="cal-inline-note" role="status">{notice}</p>}
+      <div className={`schedule-layout${selected && !isPhone ? ' with-details' : ''}`}>
+        <section className="schedule-panel" aria-label="Appointment calendar">
+          <CalendarToolbar
+            view={view}
+            date={date}
+            isToday={view === 'day' && date === today}
+            periodTitle={periodTitle(view, days)}
+            onToday={() => navigate({ date: today, appt: null })}
+            onStep={(direction) => navigate({ date: stepDate(view, date, direction) })}
+            onDate={(day) => navigate({ date: day })}
+            onView={(next) => navigate({ view: next })}
+          />
+          <div className="schedule-occupancy">
+            <strong>{scheduledCount} {scheduledCount === 1 ? 'visit' : 'visits'}</strong>
+            <span title={`${CLINIC_DAY_HOURS} clinic hours per clinic per day`}>{hoursText(booked)} booked hours · {hoursText(Math.max(clinicHours - booked, 0))} open hours</span>
+            <meter min={0} max={100} value={bookedPercent} aria-label="Clinic hours booked" />
+            <small>{bookedPercent}% booked</small>
+          </div>
+          {body}
+          <footer className="schedule-legend">
+            <span><i className="cal-key is-scheduled" /> Scheduled</span>
+            <span><i className="cal-key is-rescheduled" /> Rescheduled (old slot)</span>
+            <span><i className="cal-key is-cancelled" /> Cancelled</span>
+            <small>Read-only. Make changes in Tebra.</small>
+          </footer>
+        </section>
+        {selected && <AppointmentDetails key={selected.id} item={selected} byId={byId} clinicNames={clinicNames} sheet={showSheet} onClose={closeDetails} onSelect={select} />}
+      </div>
     </div>
-    {draft && <AppointmentEditor key={draft.id ?? 'new'} draft={draft} snapshot={snapshot} onClose={() => setDraft(null)} onSave={async (payload) => { const saved = await action('appointments' + (draft.id ? '/' + draft.id : ''), draft.id ? 'PATCH' : 'POST', payload, draft.id ? 'Demo appointment updated.' : 'Demo appointment added.'); if (!saved) return false; setSelectedId(String(saved.id)); setChosenDay(calendarDay(saved.start_utc)); setCaseTitle('all'); setPractitioner('all'); setDetailsOpen(true); setDraft(null); return true; }} />}
-  </div>;
-}
-
-function AppointmentEditor({ draft, snapshot, onClose, onSave }: { draft: Draft; snapshot: Snapshot; onClose: () => void; onSave: (payload: Record<string, unknown>) => Promise<boolean> }) {
-  const [leadId, setLeadId] = useState(draft.lead_id ?? snapshot.leads.find((lead) => !lead.number_block)?.id ?? '');
-  const [practitioner, setPractitioner] = useState(draft.practitioner_id ?? demoPractitioners[0].id);
-  const [caseTitle, setCaseTitle] = useState(draft.case_title ?? 'Knee');
-  const [duration, setDuration] = useState(String(draft.duration_minutes ?? 60));
-  const [wallTime, setWallTime] = useState(draft.start_utc ? clinicDateTimeValue(draft.start_utc) : draft.day + 'T' + String(draft.hour).padStart(2, '0') + ':00');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  async function submit(event: FormEvent) { event.preventDefault(); if (saving) return; setError(''); let start: string; try { start = clinicWallTimeToIso(wallTime, new Date(0)); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Choose a valid time.'); return; } setSaving(true); const saved = await onSave({ lead_id: leadId, practitioner_id: practitioner, case_title: caseTitle, duration_minutes: Number(duration), start_utc: start }); if (!saved) { setSaving(false); setError('The appointment was not saved. Check the notification and choose another time if this slot is occupied.'); } }
-  return <ModalShell className="appointment-editor" labelId="appointment-editor-title" onClose={onClose}><header><div><h2 id="appointment-editor-title">{draft.id ? 'Edit appointment' : 'New appointment'}</h2><p>Preview only. This booking is not saved to Tebra.</p></div><button className="close-button" type="button" aria-label="Close appointment editor" onClick={onClose}>×</button></header><form onSubmit={submit}><label className="field-label">Lead{draft.id ? <input value={draft.full_name} readOnly /> : <SelectMenu ariaLabel="Appointment lead" value={leadId} onChange={setLeadId} options={snapshot.leads.filter((lead) => !lead.number_block).map((lead) => ({ value: lead.id, label: lead.full_name + ' · ' + lead.display_id }))} />}</label><div className="form-grid"><label className="field-label">Practitioner<SelectMenu ariaLabel="Appointment practitioner" value={practitioner} onChange={setPractitioner} options={demoPractitioners.map((person) => ({ value: person.id, label: person.name + ' · ' + person.location }))} /></label><label className="field-label">Case title<SelectMenu ariaLabel="Appointment case title" value={caseTitle} onChange={setCaseTitle} options={caseTitles.map((title) => ({ value: title, label: title }))} /></label><label className="field-label">Date and time (PT)<input type="datetime-local" value={wallTime} onChange={(event) => setWallTime(event.target.value)} onBlur={(event) => setWallTime(event.target.value)} required /></label><label className="field-label">Duration<SelectMenu ariaLabel="Appointment duration" value={duration} onChange={setDuration} options={[30, 60].map((minutes) => ({ value: String(minutes), label: minutes + ' minutes' }))} /></label></div>{error && <p className="field-error" role="alert">{error}</p>}<footer><button className="secondary" type="button" onClick={onClose} disabled={saving}>Cancel</button><button className="primary" type="submit" disabled={saving || !leadId}>{saving ? 'Saving…' : draft.id ? 'Save appointment' : 'Create appointment'}</button></footer></form></ModalShell>;
+  );
 }

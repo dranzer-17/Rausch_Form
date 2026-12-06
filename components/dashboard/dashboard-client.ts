@@ -1,10 +1,14 @@
+import type { Snapshot } from './dashboard-data.ts';
 import { demoFetch } from './demo-data.ts';
 
 // Hybrid data source for the Rausch CRM.
-// REAL (Postgres via /api/crm): leads, inbound calls, appointments, lead workspace,
+// REAL (Postgres via /api/crm): leads, inbound calls, appointments, clinics, clinicians, lead workspace,
 //   stage moves (board drag / review resolve) and Add Lead.
-// DEMO (local, fictional): cadence editor, message templates, outreach assistant,
+// DEMO (local preview data): cadence editor, message templates, outreach assistant,
 //   administration — these have no Rausch backend yet.
+
+/** What /api/crm/snapshot returns (lib/crm.ts LiveSnapshot); the rest of Snapshot is demo-only. */
+type LiveSnapshot = Omit<Snapshot, 'cadence' | 'templates' | 'providers'>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isDemoId = (id: string) => id.startsWith('00000000-0000-4000-8000-');
@@ -34,8 +38,11 @@ export async function dashboardFetch(url: string, options?: RequestInit): Promis
   if (path[0] === 'snapshot' && method === 'GET') {
     const [liveResponse, demoResponse] = await Promise.all([realGet('/api/crm/snapshot', options?.signal), demoFetch(url, options)]);
     if (!liveResponse.ok) return liveResponse;
-    const [live, demo] = await Promise.all([liveResponse.json(), demoResponse.json()]);
-    return Response.json({ ...demo, ...live, cadence: demo.cadence, templates: demo.templates, providers: demo.providers });
+    const [live, demo] = await Promise.all([liveResponse.json() as Promise<LiveSnapshot>, demoResponse.json() as Promise<Snapshot>]);
+    // Live data wins for every key it has (leads, appointments, clinics, clinicians, metrics);
+    // only the three demo-only studios come from the local demo store.
+    const merged: Snapshot = { ...live, cadence: demo.cadence, templates: demo.templates, providers: demo.providers };
+    return Response.json(merged);
   }
 
   if (path[0] === 'leads' && path.length === 1 && method === 'POST') {

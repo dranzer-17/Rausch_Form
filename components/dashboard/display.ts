@@ -1,7 +1,34 @@
-import type { ActivityEntry, NumberBlock } from './dashboard-data';
+import type { NumberBlock } from './dashboard-data';
 
 export const CLINIC_TZ = 'America/Los_Angeles';
 export const CLINIC_TZ_LABEL = 'PT';
+
+// Every time in this app is a clinic time. Rendering in the viewer's own zone
+// made a 9:00 AM Pacific callback read as 9:30 PM to staff in India, so the
+// practice timezone is pinned here and shown alongside the value.
+function parsed(value: unknown) {
+  if (value === null || value === undefined || value === '') return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.valueOf()) ? null : date;
+}
+
+/** '9:33 AM PT', or '—' when the value is missing or invalid. */
+export function clinicTime(value: unknown) {
+  const date = parsed(value);
+  return date ? `${date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: CLINIC_TZ })} ${CLINIC_TZ_LABEL}` : '—';
+}
+
+/** 'Dec 6, 9:33 AM PT', or '—'. */
+export function clinicDateTime(value: unknown) {
+  const date = parsed(value);
+  return date ? `${date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: CLINIC_TZ })} ${CLINIC_TZ_LABEL}` : '—';
+}
+
+/** YYYY-MM-DD in clinic time, or '' when invalid. */
+export function clinicDateKey(value: unknown) {
+  const date = parsed(value);
+  return date ? date.toLocaleDateString('en-CA', { timeZone: CLINIC_TZ }) : '';
+}
 
 const LABELS: Record<string, string> = {
   declined: 'Not interested',
@@ -25,19 +52,65 @@ export function displayEnum(value: unknown) {
   return LABELS[normalized] ?? normalized.replaceAll('_', ' ').replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
-export function sourceLabel(value: unknown) {
-  const normalized = key(value).replace(/_+/g, '_');
-  if (/^(sms|message)$/.test(normalized)) return 'Messaging';
-  if (/^(call|phone)$/.test(normalized)) return 'Phone';
-  if (/^(appointment|booking)$/.test(normalized)) return 'Scheduling';
-  if (/^(handoff|staff_handoff)$/.test(normalized)) return 'Staff handoff';
-  if (/^(api|provider|webhook|worker)$/.test(normalized)) return 'System';
-  return displayEnum(value);
+/** Where a lead came from, in staff words. The raw campaign is kept only as a secondary detail. */
+export type LeadSource = { label: 'Inbound call' | 'Website form' | 'Added by staff'; campaign: string | null; referredBy: string | null };
+
+export function leadSource(value: unknown): LeadSource {
+  const raw = String(value ?? '').trim();
+  const normalized = key(raw);
+  if (normalized === 'inbound_call') return { label: 'Inbound call', campaign: null, referredBy: null };
+  if (!raw || normalized === 'website_form') return { label: 'Website form', campaign: null, referredBy: null };
+  // Dashboard adds write "Dashboard" or "Dashboard · <referred by>".
+  const staff = /^dashboard(?:\s*·\s*(.+))?$/i.exec(raw);
+  if (staff) return { label: 'Added by staff', campaign: null, referredBy: staff[1]?.trim() || null };
+  return { label: 'Website form', campaign: raw, referredBy: null };
 }
+
+export function sourceLabel(value: unknown) {
+  return leadSource(value).label;
+}
+
+const TIMEZONE_LABELS: Record<string, string> = {
+  'america/los_angeles': 'Pacific Time (PT)',
+  'america/denver': 'Mountain Time (MT)',
+  'america/phoenix': 'Arizona Time (MST)',
+  'america/chicago': 'Central Time (CT)',
+  'america/new_york': 'Eastern Time (ET)',
+};
 
 export function timezoneLabel(value: unknown) {
   const raw = String(value ?? '').trim();
-  return raw ? raw.replace(/[\/_-]+/g, ' ').replace(/\s+/g, ' ') : 'Not recorded';
+  if (!raw) return 'Not recorded';
+  return TIMEZONE_LABELS[raw.toLowerCase()] ?? raw.replace(/[\/_-]+/g, ' ').replace(/\s+/g, ' ');
+}
+
+const VISIT_TYPE_LABELS: Record<string, string> = {
+  evaluation: 'Evaluation',
+  initial_evaluation: 'Evaluation',
+  follow_up: 'Follow up',
+  followup: 'Follow up',
+};
+
+/** Tebra visit type (visit_types.code) in staff words. */
+export function visitTypeLabel(value: unknown) {
+  const normalized = key(value);
+  return VISIT_TYPE_LABELS[normalized] ?? displayEnum(value);
+}
+
+const LEAD_TYPE_LABELS: Record<string, string> = {
+  new_appointment: 'New appointment',
+  reschedule: 'Reschedule',
+  cancel: 'Cancellation',
+  cancellation: 'Cancellation',
+  billing: 'Billing question',
+  faq: 'General question',
+  general: 'General question',
+};
+
+/** Service of interest for web leads, or the inbound call route (new_appointment, reschedule…). */
+export function leadTypeLabel(value: unknown) {
+  const raw = String(value ?? '').trim();
+  return LEAD_TYPE_LABELS[key(raw)] ?? (raw.includes('_') ? displayEnum(raw) : raw);
 }
 
 export type StatusTone = 'success' | 'warning' | 'error' | 'neutral';
@@ -47,25 +120,6 @@ export function statusTone(value: unknown): StatusTone {
   if (/attention|pending|busy|voicemail|no answer|did not answer|cancel|gated|disabled|unknown|awaiting|manual/.test(normalized)) return 'warning';
   if (/booked|delivered|completed|connected|active|scheduled|permitted|ready|published|yes/.test(normalized)) return 'success';
   return 'neutral';
-}
-
-export type ActivityKind = 'appointment' | 'link' | 'handoff' | 'call' | 'message' | 'created' | 'closed' | 'history';
-export function teamActivity(entries: ActivityEntry[], query = '') {
-  const search = query.trim().toLowerCase();
-  return entries.filter((entry) => entry.actor_type === 'employee' &&
-    `${entry.title} ${entry.actor_name} ${entry.action} ${Object.values(entry.details).join(' ')}`.toLowerCase().includes(search));
-}
-
-export function activityKind(item: Record<string, unknown>): ActivityKind {
-  const value = `${item.to_status ?? ''} ${item.reason ?? ''} ${item.source ?? ''}`.toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
-  if (/booking link/.test(value)) return 'link';
-  if (/transfer|handoff|staff|human/.test(value)) return 'handoff';
-  if (/appointment|booking|booked/.test(value)) return 'appointment';
-  if (/sms|message|text/.test(value)) return 'message';
-  if (/call|callback|in progress/.test(value)) return 'call';
-  if (/created|new lead/.test(value)) return 'created';
-  if (/closed|do not contact|dnc/.test(value)) return 'closed';
-  return 'history';
 }
 
 export type OperationalContext = 'message' | 'call' | 'appointment' | 'handoff' | 'review' | 'action' | 'assistant';
@@ -114,16 +168,6 @@ export function clientErrorMessage(value: unknown, fallback = OPERATIONAL_DEFAUL
   if (!TECHNICAL_DETAIL.test(text)) return text;
   const specific = operationalMessage(text, 'action');
   return specific === OPERATIONAL_DEFAULTS.action ? fallback : specific;
-}
-
-export function activityDescription(item: Record<string, unknown>) {
-  const reason = String(item.reason ?? '').trim();
-  if (!reason) return 'Status updated';
-  if (TECHNICAL_DETAIL.test(reason) || UNCERTAIN_RESULT.test(reason) || /failed|failure|not delivered|not reported|ambiguous|unknown|phone number change/i.test(reason)) {
-    const context: OperationalContext = ({ message: 'message', call: 'call', appointment: 'appointment', handoff: 'handoff' } as const)[activityKind(item) as 'message' | 'call' | 'appointment' | 'handoff'] ?? 'review';
-    return operationalMessage(reason, context);
-  }
-  return displayEnum(reason);
 }
 
 type WallParts = { year: number; month: number; day: number; hour: number; minute: number };

@@ -1,10 +1,11 @@
 'use client';
 
 import { DragEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
-import Link from './nav';
+import Link, { withBase } from './nav';
 import { Lead } from './dashboard-data';
 import { displayEnum } from './display';
 import { dashboardFetch } from './dashboard-client';
+import { PreviewBadge } from './PreviewBadge';
 export const MAX_LEADS = 3;
 const LEAD_MIME = 'application/x-perform-lead';
 const CHATS_KEY = 'perform-assistant-chats';
@@ -199,7 +200,7 @@ export function AssistantChat({ chat, leads, currentPath, onChange, compact = fa
       <label className="sr-only" htmlFor={`assistant-input-${chat.id}`}>Message the Outreach Assistant</label><textarea id={`assistant-input-${chat.id}`} value={draft} rows={1} maxLength={4000} placeholder={chat.leadIds.length ? 'Ask about this lead…' : 'Ask how the dashboard works, or drag a lead in…'} onChange={(event) => setDraft(event.target.value)} onKeyDown={key} disabled={busy} />
       {busy ? <button type="button" className="assistant-send" aria-label="Stop response" onClick={() => abort.current?.abort()}><ControlIcon name="stop" /></button> : <button type="submit" className="assistant-send" aria-label="Send message" disabled={!draft.trim()}><ControlIcon name="send" /></button>}
     </form>
-    <p className="assistant-foot">Scripted demo responses. Nothing is changed or sent.</p>
+    <p className="assistant-foot">Preview: scripted responses. Nothing is changed or sent.</p>
   </div>;
 }
 
@@ -229,13 +230,13 @@ export function AssistantDock({ leads, currentPath, currentLeadId }: { leads: Le
   function openFullPage() {
     // Hand the popover's chat to the full page so nothing is lost.
     saveChats([{ ...chat, title: chat.messages[0]?.content.slice(0, 60) ?? chat.title }, ...loadChats().filter((item) => item.id !== chat.id)]);
-    window.open(`/assistant?chat=${chat.id}`, '_blank', 'noopener');
+    window.open(withBase(`/assistant?chat=${chat.id}`), '_blank', 'noopener');
   }
   return <>
     {open && <div className="assistant-pop" role="dialog" aria-label="Outreach Assistant">
       <AssistantChat chat={chat} leads={leads} currentPath={currentPath} onChange={setChat} compact header={<div className="assistant-head">
         <button type="button" className="assistant-logo" aria-label="Open the assistant in a new tab" title="Open the assistant in a new tab" onClick={openFullPage}><SparkIcon /></button>
-        <div><strong>Outreach Assistant</strong><small>Demo records · scripted responses</small></div>
+        <div><strong>Outreach Assistant<PreviewBadge /></strong><small>Scripted responses · no AI service connected</small></div>
         <div className="assistant-head-actions">
           {currentLeadId && !chat.leadIds.includes(currentLeadId) && chat.leadIds.length < MAX_LEADS && <button type="button" onClick={loadCurrent}>Load this lead</button>}
           <button type="button" onClick={() => setChat(newChat())} title="New chat" aria-label="New chat"><ControlIcon name="plus" /></button>
@@ -280,7 +281,7 @@ export function AssistantPage({ leads, initialChatId }: { leads: Lead[]; initial
         <label className="sr-only" htmlFor="assistant-lead-search">Add a lead to this chat</label><input id="assistant-lead-search" value={search} placeholder={active.leadIds.length >= MAX_LEADS ? `Up to ${MAX_LEADS} leads per chat` : 'Add a lead by name…'} disabled={active.leadIds.length >= MAX_LEADS} onChange={(event) => setSearch(event.target.value)} />
         {matches.length > 0 && <div className="assistant-picker-results">{matches.map((lead) => <button type="button" key={lead.id} disabled={active.leadIds.includes(lead.id)} onClick={() => { update(touch(active, { leadIds: [...active.leadIds, lead.id] })); setSearch(''); }}><strong>{lead.full_name}</strong><small>{lead.location ?? ''} · {displayEnum(lead.status)}</small></button>)}</div>}
       </div>
-      <AssistantChat chat={active} leads={leads} currentPath="/assistant" onChange={update} header={<div className="assistant-head"><span className="assistant-logo" aria-hidden="true"><SparkIcon /></span><div><strong>Outreach Assistant</strong><small>Demo records · scripted responses</small></div></div>} />
+      <AssistantChat chat={active} leads={leads} currentPath="/assistant" onChange={update} header={<div className="assistant-head"><span className="assistant-logo" aria-hidden="true"><SparkIcon /></span><div><strong>Outreach Assistant<PreviewBadge /></strong><small>Scripted responses · no AI service connected</small></div></div>} />
     </section>
   </div>;
 }
