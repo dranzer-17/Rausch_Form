@@ -1,13 +1,13 @@
 import type { ActivityEntry, CadenceVersion, Lead, LeadDetail, LeadStage, Snapshot } from './dashboard-data.ts';
 import { appointmentFromRecord, appointmentConflicts, appointmentMinutes, calendarDay, caseTitles, demoPractitioners, shiftCalendarDay } from './appointment-data.ts';
 import { clinicWallTimeToIso } from './display.ts';
-import { demoLeadTypes, demoLocations, demoStaff, demoUser } from './demo-config.ts';
+import { demoLeadTypes, demoLocations, demoUser } from './demo-config.ts';
 
-export const DEMO_STORAGE_KEY = 'perform-demo-v1';
+export const DEMO_STORAGE_KEY = 'perform-demo-v2';
+const OLD_DEMO_KEYS = ['perform-demo-v1']; // held the 36 fictional leads; removed on load
 type Row = Record<string, unknown>;
 export type DemoStore = { version: 1; snapshot: Snapshot; details: Record<string, LeadDetail>; versions: CadenceVersion[]; nextId: number };
 const stages: LeadStage[] = ['new', 'cadence', 'attention', 'booked', 'closed'];
-const names = ['Avery Mitchell', 'Jordan Brooks', 'Morgan Hayes', 'Riley Chen', 'Taylor Bennett', 'Cameron Ellis', 'Casey Morgan', 'Quinn Foster', 'Drew Sullivan', 'Reese Walker', 'Peyton Davis', 'Skyler Reed', 'Emerson Blake', 'Finley Cooper', 'Dakota Lewis', 'Rowan Scott', 'Sage Turner', 'Harper Evans', 'Logan Wells', 'Charlie Adams', 'Alexis Grant', 'Parker James', 'Sydney Collins', 'Robin Phillips', 'Blair Anderson', 'Jamie Cole', 'Elliot Green', 'Kendall Price', 'Marley Ross', 'Hayden Clarke', 'Devon Bell', 'Phoenix Lane', 'Spencer Wood', 'Remy Stone', 'Jules Perry', 'Shiloh Gray'];
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 
 function recordActivity(detail: LeadDetail, title: string, action: string, details: Row = {}, at = new Date().toISOString()) {
@@ -86,19 +86,8 @@ export function createDemoStore(reference = new Date()): DemoStore {
   const version: CadenceVersion = { id: 1, practice_id: 1, lead_id: null, scope: 'global', version_number: 1, name: 'Perform referral outreach', status: 'active', source_version_id: null, activated_at: at, deleted_at: null, created_at: at, updated_at: at, steps: [
     [0, 'call', 'Initial scheduling call'], [0, 'sms', 'Welcome message'], [1, 'call', 'Follow-up call'], [2, 'sms', 'Appointment reminder'], [4, 'call', 'Scheduling check-in'], [5, 'sms', 'Follow-up message'], [7, 'call', 'Final scheduling call'], [8, 'sms', 'Final follow-up'],
   ].map(([day, channel, description], index) => ({ id: index + 1, step_order: index, day_offset: Number(day), channel: channel as 'call' | 'sms', description: `Day ${day}: ${description}`, is_active: true, sms_body: channel === 'sms' ? 'Hi {{first_name}}, this is the Perform demo team following up on your referral. Let us know a convenient time to connect. Reply STOP to opt out.' : null })) };
-  const assigned: LeadStage[] = ['new', 'cadence', 'attention', 'cadence', 'new', ...Array<LeadStage>(4).fill('new'), ...Array<LeadStage>(12).fill('cadence'), ...Array<LeadStage>(3).fill('attention'), ...Array<LeadStage>(8).fill('booked'), ...Array<LeadStage>(4).fill('closed')];
+  // No fictional leads: the leads, inbound calls and appointments the dashboard shows are live data only.
   const details: Record<string, LeadDetail> = {};
-  names.forEach((name, index) => {
-    const stage = assigned[index];
-    const id = `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`;
-    const lead: Lead = { id, display_id: `PPS-${1001 + index}`, full_name: name, phone: `+120255501${String(index).padStart(2, '0')}`, email: `${name.toLowerCase().replace(' ', '.')}@example.test`, source: ['website_referral', 'partner_referral', 'demo_intake'][index % 3], status: stage === 'booked' ? 'booked' : stage === 'closed' ? 'closed_no_response' : 'new', stage, cadence_state: stage === 'booked' || stage === 'closed' ? 'completed' : index === 12 ? 'paused' : 'active', needs_review: stage === 'attention', review_reason: stage === 'attention' ? (index === 2 ? 'unknown call outcome' : 'pending message delivery confirmation') : null, next_event_id: stage === 'booked' || stage === 'closed' ? null : (1001 + index) * 10 + 3, next_step: stage === 'attention' ? 'Review call result' : stage === 'booked' ? 'Appointment confirmed' : stage === 'closed' ? 'Outreach complete' : index === 0 ? 'Initial scheduling call' : index === 1 ? 'Follow-up message' : index === 3 ? 'Scheduling call' : stage === 'new' ? 'Welcome message' : 'Follow-up call', next_channel: index % 2 ? 'sms' : 'call', next_scheduled_for: ['booked', 'closed'].includes(stage) ? null : new Date(now.valueOf() + (index + 1) * 1_800_000).toISOString(), created_at: new Date(now.valueOf() - (index % 14) * 86_400_000 - 1_800_000).toISOString(), last_contacted_at: stage === 'new' ? null : new Date(now.valueOf() - (index + 1) * 3_600_000).toISOString(), location: demoLocations[index % 3], owner: demoStaff[index % 3].display_name, owner_user_id: demoStaff[index % 3].user_id, lead_type: demoLeadTypes[index % demoLeadTypes.length], referred_by: ['Demo Family Clinic', 'Demo Therapy Group', 'Demo Community Practice'][index % 3], date_of_birth: `19${75 + index % 20}-06-15`, cadence_progress: stage === 'new' ? 0 : stage === 'booked' ? 4 : 3, cadence_total: 8, cadence_version_name: version.name, is_test: true, number_block: null };
-    const detail = makeDetail(lead, version, now);
-    if (stage === 'booked') detail.appointments.push({ id: `demo-appointment-${index}`, lead_id: id, full_name: name, start_utc: clinicWallTimeToIso(day + 'T' + String([9, 10, 11, 13, 13, 12, 15, 15][index - 24]).padStart(2, '0') + ':00', new Date(0)), duration_minutes: 60, practitioner_id: demoPractitioners[index % 3].id, case_title: caseTitles[(index - 24) % caseTitles.length], booked_at: lead.last_contacted_at, location: lead.location, state: 'scheduled', type: `${lead.lead_type} consultation` });
-    details[id] = detail;
-  });
-  for (const detail of Object.values(details).filter((item) => item.messages.length > 0).slice(0, 20)) {
-    detail.messages.push({ id: detail.lead.id + '-follow-up', direction: 'outbound', occurred_at: detail.lead.last_contacted_at, body: 'Thanks for your time. Your Perform demo coordinator will follow up with the next steps.', delivery_status: 'delivered' });
-  }
   const store: DemoStore = { version: 1, details, versions: [version], nextId: 100, snapshot: { counts: { new: 0, cadence: 0, attention: 0, booked: 0, closed: 0 }, leads: [], appointments: [], cadence: [], templates: [
     { id: 1, name: 'Referral welcome', body: 'Hi {{first_name}}, welcome to our Perform demo practice! We received your referral. When is a good time to discuss scheduling?', is_active: true, deletable: true },
     { id: 2, name: 'Appointment follow-up', body: 'Hi {{first_name}}, your demo appointment at {{location}} is confirmed. Please let us know if you need to reschedule.', is_active: true, deletable: true },
@@ -118,10 +107,10 @@ function assistantAnswer(store: DemoStore, body: Row): string {
     if (/text|sms|deliver|link/.test(question)) return `**${detail.lead.full_name}**\n${detail.messages.filter((message) => message.direction === 'outbound').map((message) => `Message status: ${message.delivery_status}.`).join(' ') || 'No demo message has been recorded yet.'}`;
     return `**${detail.lead.full_name}**\n- Stage: ${detail.lead.stage}\n- Outreach: ${detail.lead.cadence_progress} of ${detail.lead.cadence_total} steps (${detail.lead.cadence_state}).\n- Next step: ${detail.lead.next_step ?? 'No pending step'}.\n- Owner: ${detail.lead.owner}.`;
   }).join('\n\n');
-  else if (/attention|review/.test(question)) answer = 'The **Needs Attention** column contains referrals waiting for staff review. Open **Review Queue**, inspect the reason, and select **Resolve review** to return a fictional lead to the cadence.';
+  else if (/attention|review/.test(question)) answer = 'The **Needs Attention** column contains referrals waiting for staff review. Open **Review Queue**, inspect the reason, and select **Resolve review** to return the lead to the cadence.';
   else if (/sms|text|booking link/.test(question)) answer = 'Open a lead, choose **Conversations → SMS**, write a sample message, and select **Simulate SMS**. The message is added to the local conversation. No text is sent.';
   else answer = 'This Perform dashboard tracks referrals from **New** through **In Cadence**, **Needs Attention**, **Booked**, and **Closed**. Use the Leads board to move a referral, open its workspace to review conversations, or use Administration to try an eight-step outreach cadence. Select **Reset demo** to restore the sample data.';
-  return `**Demo assistant · scripted response**\n\n${answer}\n\nAll records are fictional. No external AI service is connected.`;
+  return `**Demo assistant · scripted response**\n\n${answer}\n\nScripted demo reply. No external AI service is connected.`;
 }
 
 export async function handleDemoRequest(store: DemoStore, url: string, options: RequestInit = {}): Promise<Response> {
@@ -292,6 +281,7 @@ export async function handleDemoRequest(store: DemoStore, url: string, options: 
 let browserStore: DemoStore | undefined;
 export async function demoFetch(url: string, options?: RequestInit): Promise<Response> {
   if (!browserStore) {
+    try { if (typeof window !== 'undefined') for (const key of OLD_DEMO_KEYS) localStorage.removeItem(key); } catch { /* storage unavailable */ }
     try {
       const stored = JSON.parse(typeof window === 'undefined' ? 'null' : localStorage.getItem(DEMO_STORAGE_KEY) ?? 'null') as DemoStore | null;
       if (stored?.version === 1 && stored.snapshot && stored.details && Array.isArray(stored.versions) && Number.isInteger(stored.nextId)) {
@@ -305,9 +295,4 @@ export async function demoFetch(url: string, options?: RequestInit): Promise<Res
     try { localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(browserStore)); } catch { /* Demo remains usable in memory when storage is full or disabled. */ }
   }
   return response;
-}
-
-export function resetDemo() {
-  browserStore = createDemoStore();
-  try { if (typeof window === 'undefined') return; localStorage.removeItem(DEMO_STORAGE_KEY); localStorage.removeItem('perform-assistant-chats'); } catch { /* Reset still works without storage. */ }
 }

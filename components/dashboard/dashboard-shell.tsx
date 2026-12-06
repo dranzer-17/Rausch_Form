@@ -10,7 +10,6 @@ import { ActivityKind, clientErrorMessage, clinicDateTimeValue, clinicWallTimeTo
 import type { StaffUser } from './demo-config';
 import { dashboardFetch } from './dashboard-client';
 import { demoLeadTypes, demoLocations } from './demo-config';
-import { resetDemo } from './demo-data';
 import { ModalShell, SelectMenu } from './dashboard-controls';
 import { AppointmentsPage } from './appointments-page';
 import { useVisiblePolling } from './use-visible-polling';
@@ -157,7 +156,6 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
   const [selectedLocation, setSelectedLocation] = useState('All Locations');
   const [globalQuery, setGlobalQuery] = useState('');
   const [addingLead, setAddingLead] = useState(false);
-  const [resettingDemo, setResettingDemo] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const leadId = pathname.match(/^\/leads\/([0-9a-f-]+)/i)?.[1];
 
@@ -270,10 +268,6 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
     else setMenuOpen((current) => !current);
   }
 
-  function restoreDemo() {
-    setResettingDemo(true);
-  }
-
   async function signOut() {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     window.location.assign('/auth/login');
@@ -313,15 +307,14 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
           <div className="top-actions">
             <SelectMenu className="location-control" ariaLabel="Filter dashboard by location" value={selectedLocation} onChange={setSelectedLocation} icon={<MapPinIcon />} options={['All Locations', ...locations].map((location) => ({ value: location, label: location }))} />
             <form className="global-search" role="search" onSubmit={searchDashboard}><span aria-hidden="true">⌕</span><input aria-label="Search leads" value={globalQuery} onChange={(event) => setGlobalQuery(event.target.value)} placeholder="Search leads" /></form>
-            <ThemeToggle /><span className={`connection ${unavailable ? 'offline' : connection}`} role="status"><i aria-hidden="true" />{unavailable ? 'Offline' : connection === 'live' ? 'Live data' : 'Loading…'}</span><details className="account-menu"><summary className="avatar" title={user.displayName} aria-label={`Account menu for ${user.displayName}`}>{initials(user.displayName)}</summary><div><strong>{user.displayName}</strong><small>Rausch PT staff</small><button type="button" onClick={restoreDemo}>Reset demo pages</button><button type="button" onClick={signOut}>Sign out</button></div></details>
+            <ThemeToggle /><span className={`connection ${unavailable ? 'offline' : connection}`} role="status"><i aria-hidden="true" />{unavailable ? 'Offline' : connection === 'live' ? 'Live data' : 'Loading…'}</span><details className="account-menu"><summary className="avatar" title={user.displayName} aria-label={`Account menu for ${user.displayName}`}>{initials(user.displayName)}</summary><div><strong>{user.displayName}</strong><small>Rausch PT staff</small><button type="button" onClick={signOut}>Sign out</button></div></details>
           </div>
         </header>
-        <div className="demo-banner"><span className="demo-info" aria-hidden="true">i</span><p><strong>Live Rausch data:</strong> leads, inbound calls, appointments and conversations. Cadence, templates, assistant and administration are demo previews.</p><button type="button" onClick={restoreDemo}>Reset demo pages</button></div>
+        <div className="demo-banner"><span className="demo-info" aria-hidden="true">i</span><p><strong>Live Rausch data:</strong> leads, inbound calls, appointments and conversations. Cadence, templates, assistant and administration are demo previews.</p></div>
         <main className="content" id="main-content">{unavailable && !canShowData ? <OfflineState onRetry={retryConnection} /> : <>{unavailable && <div className="connection-notice" role="alert"><p><strong>Updates paused.</strong> You’re viewing the last loaded data. Reconnect before making changes.</p><button className="secondary" type="button" onClick={retryConnection}>Retry connection</button></div>}{renderPage(pathname, search.get('view'), search.get('search'), search.get('stage'), search.get('chat'), visibleSnapshot, connection === 'loading', detail, router, action, () => setAddingLead(true), resolveLeadReview, publishTemplate, user.role, staff)}</>}<footer className="demo-footer">Perform Practice Solutions · Rausch Physical Therapy & Wellness</footer></main>
       </div>
       {pathname !== '/assistant' && <AssistantDock leads={snapshot.leads} currentPath={pathname} currentLeadId={leadId} />}
       {notice && <div className={`toast ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.tone === 'error' ? '!' : '✓'} {notice.message}</div>}
-      {resettingDemo && <ModalShell className="template-dialog" labelId="reset-demo-title" onClose={() => setResettingDemo(false)}><header><div><h2 id="reset-demo-title">Reset the client demo?</h2><p>This restores the 36 fictional leads and clears your local sample changes and assistant chats.</p></div><button className="close-button" type="button" onClick={() => setResettingDemo(false)} aria-label="Close reset dialog">×</button></header><form onSubmit={(event) => { event.preventDefault(); resetDemo(); window.location.assign('/'); }}><footer><button className="secondary" type="button" onClick={() => setResettingDemo(false)}>Keep changes</button><button className="primary" type="submit">Restore sample data</button></footer></form></ModalShell>}
       {addingLead && <AddLeadDialog defaultLocation={selectedLocation === 'All Locations' ? locations[0] : selectedLocation} onAdd={addLead} onClose={() => setAddingLead(false)} />}
     </div>
   );
@@ -540,9 +533,9 @@ function AnalyticsPage({ snapshot, loading }: { snapshot: Snapshot; loading: boo
 
 function AdministrationPage({ snapshot }: { snapshot: Snapshot }) {
   const cards = [
-    ['/administration/cadence','CD','Global Cadence Studio','Try an eight-step outreach sequence with fictional leads.'],
+    ['/administration/cadence','CD','Global Cadence Studio','Demo preview of an eight-step outreach sequence.'],
     ['/administration/templates','SM','SMS Template Studio','Manage reusable SMS templates and global cadence messages.'],
-    ['/appointments','BK','Demo Appointments','View fictional appointments linked to booked referrals.'],
+    ['/appointments','BK','Demo Appointments','Appointments booked by the AI agents.'],
     ['/review','RV','Review & Reconciliation','Resolve uncertain outreach results before trying again.'],
     ['/analytics','AU','Audit & Reporting','Monitor activity, delivery, and operational results.'],
   ];
@@ -1159,7 +1152,7 @@ function RescheduleDialog({ event, leadId, action, onClose }: { event: RunEvent;
 
 function LeadAppointmentsPage({ detail }: { detail: LeadDetail }) {
   const first = detail.appointments[0];
-  return <div className="two-col wide-left"><Panel title="Appointment"><div className="empty-appointment"><span><CalendarIcon size={34} /></span><h2>{detail.appointments.length ? 'Appointment scheduled':'No appointment booked'}</h2><p>{first ? `${date(String(first.start_utc ?? first.booked_at ?? ''))} · ${displayEnum(first.state ?? 'scheduled')}` : `No appointment record is available for ${String(detail.lead.full_name)}.`}</p></div><Alert>Appointments are fictional. Moving a lead to Booked adds a sample appointment; no real booking is made.</Alert></Panel><div className="stack"><Panel title="Appointment preferences"><dl className="detail-list"><div><dt>Preferred location</dt><dd>{String(detail.lead.location ?? 'Not assigned')}</dd></div><div><dt>Time zone</dt><dd>{timezoneLabel(detail.lead.timezone)}</dd></div><div><dt>Appointment type</dt><dd>Initial Evaluation</dd></div></dl></Panel><Panel title="Booking history">{detail.appointments.length ? <div className="today-appointments compact">{detail.appointments.map((appointment, index) => <article key={String(appointment.id ?? index)}><time>{date(String(appointment.start_utc ?? appointment.booked_at ?? ''))}</time><div><strong>{displayEnum(appointment.state ?? 'scheduled')}</strong><span>{String(appointment.location ?? detail.lead.location ?? 'Practice')}</span></div><StatusText status={String(appointment.state ?? 'scheduled')} /></article>)}</div> : <Empty title="No booking history" body="Appointment records will appear here after a booking is created." />}</Panel></div></div>;
+  return <div className="two-col wide-left"><Panel title="Appointment"><div className="empty-appointment"><span><CalendarIcon size={34} /></span><h2>{detail.appointments.length ? 'Appointment scheduled':'No appointment booked'}</h2><p>{first ? `${date(String(first.start_utc ?? first.booked_at ?? ''))} · ${displayEnum(first.state ?? 'scheduled')}` : `No appointment record is available for ${String(detail.lead.full_name)}.`}</p></div><Alert>Moving a lead to Booked only changes its stage here; it does not book a visit in Tebra.</Alert></Panel><div className="stack"><Panel title="Appointment preferences"><dl className="detail-list"><div><dt>Preferred location</dt><dd>{String(detail.lead.location ?? 'Not assigned')}</dd></div><div><dt>Time zone</dt><dd>{timezoneLabel(detail.lead.timezone)}</dd></div><div><dt>Appointment type</dt><dd>Initial Evaluation</dd></div></dl></Panel><Panel title="Booking history">{detail.appointments.length ? <div className="today-appointments compact">{detail.appointments.map((appointment, index) => <article key={String(appointment.id ?? index)}><time>{date(String(appointment.start_utc ?? appointment.booked_at ?? ''))}</time><div><strong>{displayEnum(appointment.state ?? 'scheduled')}</strong><span>{String(appointment.location ?? detail.lead.location ?? 'Practice')}</span></div><StatusText status={String(appointment.state ?? 'scheduled')} /></article>)}</div> : <Empty title="No booking history" body="Appointment records will appear here after a booking is created." />}</Panel></div></div>;
 }
 
 function LeadActivityPage({ detail }: { detail: LeadDetail }) {
@@ -1286,7 +1279,7 @@ function exportLeadReport(snapshot: Snapshot) {
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'perform-fictional-leads.csv';
+  link.download = 'rausch-leads.csv';
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -1343,5 +1336,5 @@ function AddLeadDialog({ defaultLocation, onAdd, onClose }: { defaultLocation: s
     });
     setSaving(false);
   }
-  return <ModalShell labelId="add-lead-title" onClose={onClose}><header><div><h2 id="add-lead-title">Add lead</h2><p>Use fictional details only. Add a sample referral to try the workflow; it is automatically assigned to the demo administrator.</p></div><button className="close-button" type="button" onClick={onClose} aria-label="Close add lead dialog">×</button></header><form onSubmit={submit}><div className="form-grid"><label>First name<input name="first_name" autoComplete="given-name" autoFocus required /></label><label>Last name<input name="last_name" autoComplete="family-name" required /></label><label>Phone<span className="phone-field">{!phoneValue.trimStart().startsWith('+') && <i aria-hidden="true">+1</i>}<input name="phone" type="tel" inputMode="tel" autoComplete="tel" value={phoneValue} onChange={(event) => setPhoneValue(event.target.value)} placeholder="202 555 0100" maxLength={18} aria-invalid={Boolean(phoneError)} required /></span>{phoneError && <small className="field-error">{phoneError}</small>}</label><label>Email<input name="email" type="email" autoComplete="email" placeholder="name@example.test" /></label><label>Date of birth<input name="date_of_birth" type="date" autoComplete="bday" required /></label><label>Who referred this lead?<input name="referred_by" placeholder="Name or organization" /></label><div className="form-select-field form-field-full"><span>Lead type</span><SelectMenu name="lead_type" ariaLabel="Lead type" value={leadType} onChange={setLeadType} options={demoLeadTypes.map((item) => ({ value: item, label: item }))} /></div><div className="form-select-field form-field-full"><span>Location</span><SelectMenu name="location" ariaLabel="Lead location" value={leadLocation} onChange={setLeadLocation} options={locations.map((item) => ({ value: item, label: item }))} /></div></div><footer><button className="secondary" type="button" onClick={onClose} disabled={saving}>Cancel</button><button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Add lead'}</button></footer></form></ModalShell>;
+  return <ModalShell labelId="add-lead-title" onClose={onClose}><header><div><h2 id="add-lead-title">Add lead</h2><p>Adds a real lead to the Rausch call list. The AI agent will call this number.</p></div><button className="close-button" type="button" onClick={onClose} aria-label="Close add lead dialog">×</button></header><form onSubmit={submit}><div className="form-grid"><label>First name<input name="first_name" autoComplete="given-name" autoFocus required /></label><label>Last name<input name="last_name" autoComplete="family-name" required /></label><label>Phone<span className="phone-field">{!phoneValue.trimStart().startsWith('+') && <i aria-hidden="true">+1</i>}<input name="phone" type="tel" inputMode="tel" autoComplete="tel" value={phoneValue} onChange={(event) => setPhoneValue(event.target.value)} placeholder="202 555 0100" maxLength={18} aria-invalid={Boolean(phoneError)} required /></span>{phoneError && <small className="field-error">{phoneError}</small>}</label><label>Email<input name="email" type="email" autoComplete="email" placeholder="name@example.test" /></label><label>Date of birth<input name="date_of_birth" type="date" autoComplete="bday" required /></label><label>Who referred this lead?<input name="referred_by" placeholder="Name or organization" /></label><div className="form-select-field form-field-full"><span>Lead type</span><SelectMenu name="lead_type" ariaLabel="Lead type" value={leadType} onChange={setLeadType} options={demoLeadTypes.map((item) => ({ value: item, label: item }))} /></div><div className="form-select-field form-field-full"><span>Location</span><SelectMenu name="location" ariaLabel="Lead location" value={leadLocation} onChange={setLeadLocation} options={locations.map((item) => ({ value: item, label: item }))} /></div></div><footer><button className="secondary" type="button" onClick={onClose} disabled={saving}>Cancel</button><button className="primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Add lead'}</button></footer></form></ModalShell>;
 }

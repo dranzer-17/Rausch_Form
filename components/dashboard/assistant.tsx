@@ -199,7 +199,7 @@ export function AssistantChat({ chat, leads, currentPath, onChange, compact = fa
       <label className="sr-only" htmlFor={`assistant-input-${chat.id}`}>Message the Outreach Assistant</label><textarea id={`assistant-input-${chat.id}`} value={draft} rows={1} maxLength={4000} placeholder={chat.leadIds.length ? 'Ask about this lead…' : 'Ask how the dashboard works, or drag a lead in…'} onChange={(event) => setDraft(event.target.value)} onKeyDown={key} disabled={busy} />
       {busy ? <button type="button" className="assistant-send" aria-label="Stop response" onClick={() => abort.current?.abort()}><ControlIcon name="stop" /></button> : <button type="submit" className="assistant-send" aria-label="Send message" disabled={!draft.trim()}><ControlIcon name="send" /></button>}
     </form>
-    <p className="assistant-foot">Scripted demo responses from fictional records. Nothing is changed or sent.</p>
+    <p className="assistant-foot">Scripted demo responses. Nothing is changed or sent.</p>
   </div>;
 }
 
