@@ -11,7 +11,7 @@ node_modules
 .DS_Store
 Dockerfile
 .dockerignore
-vercel.redirect.json
+vercel.json
 VERCEL_REDIRECT.md
 README.md
 skill.md
