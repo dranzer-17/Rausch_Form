@@ -53,8 +53,8 @@ function inbound(over: Partial<InboundCallRow> & { id: string }): InboundCallRow
   };
 }
 
-function context(rows: AppointmentRow[], leads: LeadRow[] = [], inboundCalls: InboundCallRow[] = []) {
-  return buildAppointmentContext({ clinics, clinicians, visitTypes, appointments: rows, leads, inboundCalls });
+function context(rows: AppointmentRow[], leads: LeadRow[] = [], inboundCalls: InboundCallRow[] = [], callLogs: Array<{ lead_id: string | null }> = []) {
+  return buildAppointmentContext({ clinics, clinicians, visitTypes, appointments: rows, leads, inboundCalls, callLogs });
 }
 
 // ---- Time ----
@@ -192,6 +192,24 @@ describe('resolveCaseHref and booked_by', () => {
   });
 });
 
+describe('booking_call_href', () => {
+  it('links an outbound booking to the calls tab when the lead has a call log', () => {
+    const row = appt({ id: uuid(1), lead_id: uuid(50) });
+    const [visit] = toCalendarAppointments([row], context([row], [], [], [{ lead_id: uuid(50) }]));
+    assert.equal(visit.booking_call_href, `/leads/${uuid(50)}/conversations/calls`);
+  });
+  it('hides the link when the outbound lead has no call log', () => {
+    const row = appt({ id: uuid(1), lead_id: uuid(50) });
+    const [visit] = toCalendarAppointments([row], context([row], [], [], [{ lead_id: uuid(51) }, { lead_id: null }]));
+    assert.equal(visit.booking_call_href, null);
+  });
+  it('deep-links the inbound call that booked the visit', () => {
+    const row = appt({ id: uuid(1) });
+    const [visit] = toCalendarAppointments([row], context([row], [], [inbound({ id: uuid(60), appointment_id: uuid(1) })]));
+    assert.equal(visit.booking_call_href, `/leads/${uuid(60)}/conversations/calls?call=${uuid(60)}`);
+  });
+});
+
 describe('pickNextVisit and booked metrics', () => {
   const now = new Date('2026-12-07T20:00:00Z');
   const rows = [
@@ -285,7 +303,7 @@ describe('calls', () => {
   });
   it('builds sessions from call_logs and inbound_calls', () => {
     const log: CallLogRow = {
-      id: uuid(70), lead_id: uuid(50), called_at: '2026-12-01T18:00:00Z', created_at: null, notes: null, call_direction: 'outbound',
+      id: uuid(70), lead_id: uuid(50), called_at: '2026-12-01T18:00:00Z', created_at: null, notes: null, call_direction: 'outbound', started_at: null, ended_at: null,
       call_status: 'assistant-said-end-call-phrase', outcome: 'booked', duration_seconds: 0, structured_output: { reason: 'Booked an eval.' },
     };
     const session = callSessionFromLog(log);
@@ -398,7 +416,7 @@ describe('buildTimeline', () => {
   ];
   const appointments = toCalendarAppointments(rows, context(rows));
   const call = callSessionFromLog({
-    id: uuid(70), lead_id: uuid(50), called_at: '2026-12-01T17:55:00Z', created_at: null, notes: 'Booked.', call_direction: 'outbound',
+    id: uuid(70), lead_id: uuid(50), called_at: '2026-12-01T17:55:00Z', created_at: null, notes: 'Booked.', call_direction: 'outbound', started_at: null, ended_at: null,
     call_status: 'assistant-said-end-call-phrase', outcome: 'booked', duration_seconds: 120, structured_output: null,
   });
   const timeline = buildTimeline({

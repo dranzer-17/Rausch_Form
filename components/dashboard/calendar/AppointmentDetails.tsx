@@ -65,6 +65,7 @@ export function AppointmentDetails({ item, byId, clinicNames, sheet, onClose, on
         {item.case_href
           ? <Link className="primary full" href={item.case_href}>View case</Link>
           : <p className="cal-detail-note">Not linked to a lead or inbound call yet.</p>}
+        {item.booking_call_href && <Link className="secondary full" href={item.booking_call_href}>View booking call</Link>}
       </div>
     </aside>
   );

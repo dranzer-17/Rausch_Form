@@ -166,6 +166,20 @@ export function transcriptOffset(seconds: number | null) {
   return seconds === null ? null : callClock(seconds);
 }
 
+/** Names the dashboard gives a case when the caller's name is not known (see lib/crm.ts). */
+const UNKNOWN_NAME = /^(unknown|inbound)\b/i;
+
+/**
+ * Label for the patient's side of a transcript: first name only (screen-share privacy),
+ * or 'Caller' when the case has no real name (blank, 'Unknown', 'Inbound caller', a phone number).
+ */
+export function transcriptPatientLabel(fullName: string | null | undefined) {
+  const name = (fullName ?? '').trim();
+  const first = name.split(/\s+/)[0] ?? '';
+  if (!first || UNKNOWN_NAME.test(name) || /\d/.test(first)) return 'Caller';
+  return first;
+}
+
 export type OutreachState = { stage: LeadStage; paused: boolean; calledIn: boolean };
 
 /**

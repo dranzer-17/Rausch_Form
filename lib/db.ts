@@ -83,7 +83,12 @@ export type CallLogSummaryRow = { lead_id: string | null; call_status: string | 
 export type CallLogRow = CallLogSummaryRow & {
   id: string; called_at: string | null; created_at: string | null; notes: string | null;
   call_direction: string | null; structured_output: Record<string, unknown> | null;
+  /** Vapi call start/end (migration 009); null on rows logged before it. */
+  started_at: string | null; ended_at: string | null;
 };
+
+/** Raw transcript jsonb by row id (shape checked in lib/crm-shape.ts parseTranscript). Rows without one are left out. */
+export type CallTranscripts = { callLogs: Map<string, unknown>; inbound: Map<string, unknown> };
 
 /** Snapshot needs only what the SMS metrics count. */
 export type NotificationSummaryRow = {
@@ -134,7 +139,7 @@ const APPOINTMENT_COLUMNS = [
   "rescheduled_from_id", "created_at", "updated_at", "cancelled_at",
 ];
 const CALL_SUMMARY_COLUMNS = ["lead_id", "call_status", "outcome", "duration_seconds"];
-const CALL_COLUMNS = ["id", "called_at", "created_at", "notes", "call_direction", "structured_output", ...CALL_SUMMARY_COLUMNS];
+const CALL_COLUMNS = ["id", "called_at", "created_at", "notes", "call_direction", "structured_output", "started_at", "ended_at", ...CALL_SUMMARY_COLUMNS];
 const SMS_SUMMARY_COLUMNS = ["lead_id", "direction", "role"];
 const SMS_COLUMNS = ["id", "message", "created_at", ...SMS_SUMMARY_COLUMNS];
 
@@ -288,6 +293,22 @@ export async function loadInboundCallsForAppointments(appointmentIds: string[]):
   const db = sql();
   return readAll<InboundCallRow>("inbound_calls", db`select ${db(INBOUND_COLUMNS)} from inbound_calls
     where appointment_id = any(${appointmentIds}::uuid[]) order by created_at desc, id`);
+}
+
+/**
+ * Full transcripts for the calls of one open case. Kept out of the snapshot and the call
+ * lists so the 60s poll never carries transcript text. Empty id lists skip the query.
+ */
+export async function loadCallTranscripts(callLogIds: string[], inboundIds: string[]): Promise<CallTranscripts> {
+  const db = sql();
+  type TranscriptRow = { id: string; transcript: unknown };
+  const read = (table: "call_logs" | "inbound_calls", ids: string[]) => (ids.length
+    ? readAll<TranscriptRow>(table, db`select id, transcript from ${db(table)}
+        where id = any(${ids}::uuid[]) and transcript is not null`)
+    : Promise.resolve([]));
+  const [callLogs, inbound] = await Promise.all([read("call_logs", callLogIds), read("inbound_calls", inboundIds)]);
+  const byId = (rows: TranscriptRow[]) => new Map(rows.map((row) => [row.id, row.transcript]));
+  return { callLogs: byId(callLogs), inbound: byId(inbound) };
 }
 
 /** SMS send attempts logged by the backend for a lead or any of its visits, oldest first. */

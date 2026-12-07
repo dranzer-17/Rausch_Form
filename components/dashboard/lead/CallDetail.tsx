@@ -13,7 +13,7 @@ const BANNER_ICON = { booked: '✓', rescheduled: '↻', cancelled: '×' } as co
  * The AI summary is shown once: in the card when a full transcript exists,
  * otherwise in the transcript area as its fallback.
  */
-export function CallDetail({ call }: { call: CallSession }) {
+export function CallDetail({ call, patientLabel }: { call: CallSession; patientLabel: string }) {
   const banner = callBanner(call);
   const hasTranscript = Boolean(call.transcript?.length);
   const showCard = call.facts.length > 0 || (hasTranscript && Boolean(call.summary));
@@ -23,6 +23,6 @@ export function CallDetail({ call }: { call: CallSession }) {
       {call.facts.length > 0 && <dl>{call.facts.map((fact) => <div className={fact.value.length > LONG_FACT ? 'wide' : undefined} key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
       {hasTranscript && call.summary && <p>{call.summary}</p>}
     </section>}
-    <TranscriptView messages={call.transcript} summary={call.summary} durationLabel={callClock(call.duration_seconds)} />
+    <TranscriptView messages={call.transcript} summary={call.summary} durationLabel={callClock(call.duration_seconds)} patientLabel={patientLabel} />
   </div>;
 }

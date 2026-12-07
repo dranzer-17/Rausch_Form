@@ -8,7 +8,7 @@ import { clinicDateTime } from '../display';
 import { Alert, ConversationTabs, Empty, Panel, PhoneIcon } from '../ui';
 import { CallDetail } from './CallDetail';
 import { OutcomeChip } from './OutcomeChip';
-import { callClock, callLength, initialCallId } from './lead-format';
+import { callClock, callLength, initialCallId, transcriptPatientLabel } from './lead-format';
 import './lead.css';
 
 const DIRECTION_LABEL: Record<CallSession['direction'], string> = { outbound: 'Outbound', inbound: 'Inbound' };
@@ -32,6 +32,7 @@ export function CallSessionsTab({ detail }: { detail: LeadDetail }) {
   const [selectedId, setSelectedId] = useState(() => initialCallId(calls, searchParams.get('call')));
   const names = useMemo(() => cadenceCallNames(detail.events, calls), [detail.events, calls]);
   const selected = calls.find((call) => call.id === selectedId) ?? calls[0] ?? null;
+  const patientLabel = transcriptPatientLabel(detail.lead.full_name);
   const titleOf = (call: CallSession) => names.get(call.id) ?? `Call on ${clinicDateTime(call.started_at)}`;
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -65,7 +66,7 @@ export function CallSessionsTab({ detail }: { detail: LeadDetail }) {
         </> : <Empty title="No call sessions" body="Completed and attempted calls will appear here." />}
       </Panel>
       <Panel title={selected ? titleOf(selected) : 'Call transcript'}>
-        {selected ? <CallDetail call={selected} /> : <Empty title="No call selected" body="Choose a call session to see what was said." />}
+        {selected ? <CallDetail key={selected.id} call={selected} patientLabel={patientLabel} /> : <Empty title="No call selected" body="Choose a call session to see what was said." />}
       </Panel>
       <Panel title="Call context">
         {selected ? <>
@@ -75,7 +76,7 @@ export function CallSessionsTab({ detail }: { detail: LeadDetail }) {
             <div><dt>Duration</dt><dd>{callClock(selected.duration_seconds)}</dd></div>
             <div><dt>Next action</dt><dd>{String(detail.lead.next_step ?? 'No planned event')}</dd></div>
           </dl>
-          <Alert>{savedRecordNote(selected)} Text only: no audio recording is stored.</Alert>
+          <Alert tone={selected.transcript?.length ? 'success' : 'info'}>{savedRecordNote(selected)} Text only: no audio recording is stored.</Alert>
         </> : <Empty title="No call selected" body="Call details will appear after a call session is available." />}
       </Panel>
     </div>

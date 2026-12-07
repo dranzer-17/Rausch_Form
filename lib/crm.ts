@@ -7,7 +7,7 @@ import {
 } from "@/lib/crm-shape";
 import {
   getInboundCall, getLead, insertLead, loadCaseAppointments, loadInboundCallsByPhone, loadInboundCallsForAppointments,
-  loadLeadActivity, loadLeadNotifications,
+  loadCallTranscripts, loadLeadActivity, loadLeadNotifications,
   loadReferenceRows, loadSnapshotRows, updateInboundCall, updateLead, APPOINTMENT_WINDOW_DAYS,
   type AppointmentRow, type CallLogRow, type InboundCallRow, type LeadPatch, type LeadRow, type SmsRow,
 } from "@/lib/db";
@@ -215,13 +215,21 @@ export async function buildRealLeadDetail(id: string): Promise<LeadDetail | null
   const lead = leadRow
     ? leadFromRow(leadRow, live.byLead.get(id))
     : leadFromInbound(inboundRow!, inboundRow!.appointment_id ? live.byAppointment.get(inboundRow!.appointment_id) : undefined);
-  const notifications = await loadLeadNotifications(leadRow ? id : null, caseRows.appointments.map((a) => a.id));
+  const [notifications, transcripts] = await Promise.all([
+    loadLeadNotifications(leadRow ? id : null, caseRows.appointments.map((a) => a.id)),
+    loadCallTranscripts(caseRows.callLogs.map((call) => call.id), caseRows.inboundCalls.map((call) => call.id)),
+  ]);
 
-  const ctx = buildAppointmentContext({ ...reference, appointments: caseRows.appointments, leads: leadRow ? [leadRow] : [], inboundCalls: caseRows.linkedInbound });
+  const ctx = buildAppointmentContext({
+    ...reference, appointments: caseRows.appointments, leads: leadRow ? [leadRow] : [], inboundCalls: caseRows.linkedInbound, callLogs: caseRows.callLogs,
+  });
   const appointments = newestFirst(toCalendarAppointments(caseRows.appointments, ctx), (a) => a.start_utc);
   const visits = linkedVisitsById(caseRows.appointments);
   const calls = newestFirst(
-    [...caseRows.callLogs.map(callSessionFromLog), ...caseRows.inboundCalls.map((call) => callSessionFromInbound(call, call.appointment_id ? visits.get(call.appointment_id) : null))],
+    [
+      ...caseRows.callLogs.map((call) => callSessionFromLog(call, transcripts.callLogs.get(call.id))),
+      ...caseRows.inboundCalls.map((call) => callSessionFromInbound(call, call.appointment_id ? visits.get(call.appointment_id) : null, transcripts.inbound.get(call.id))),
+    ],
     (call) => call.started_at,
   );
   const messages = buildMessages(caseRows.smsMessages, notifications);

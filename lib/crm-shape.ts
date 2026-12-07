@@ -6,11 +6,11 @@
 
 import type {
   AppointmentStatus, CalendarAppointment, CallOutcome, CallOutcomeLabel, CallSession, Clinic, Clinician,
-  LeadMessage, LeadStage, Metrics, TimelineEntry,
+  LeadMessage, LeadStage, Metrics, TimelineEntry, TranscriptMessage,
 } from '../components/dashboard/dashboard-data.ts';
 import { calendarHref } from '../components/dashboard/calendar/calendar-url.ts';
 import type {
-  AppointmentRow, CallLogRow, ClinicianRow, ClinicRow, InboundCallRow, LeadRow, NotificationRow, SmsRow, VisitLinkRow, VisitTypeRow,
+  AppointmentRow, CallLogRow, CallLogSummaryRow, ClinicianRow, ClinicRow, InboundCallRow, LeadRow, NotificationRow, SmsRow, VisitLinkRow, VisitTypeRow,
 } from './db.ts';
 
 export const CLINIC_TZ = 'America/Los_Angeles';
@@ -80,15 +80,18 @@ export type AppointmentContext = {
   leadIds: Set<string>;
   leadsByPhone: Map<string, string[]>;
   inboundByPhone: Map<string, InboundCallRow[]>;
+  /** Website leads with at least one AI call log, so 'View booking call' never opens an empty calls tab. */
+  leadsWithCalls: Set<string>;
 };
 
 /**
  * Indexes the reference tables and links once per request.
- * `leads` / `inboundCalls` may be empty when only the clinic/clinician lookups matter.
+ * `leads` / `inboundCalls` / `callLogs` may be empty when only the clinic/clinician lookups matter.
  */
 export function buildAppointmentContext(input: {
   clinics: ClinicRow[]; clinicians: ClinicianRow[]; visitTypes: VisitTypeRow[];
   appointments: AppointmentRow[]; leads: LeadRow[]; inboundCalls: InboundCallRow[];
+  callLogs: Array<Pick<CallLogSummaryRow, 'lead_id'>>;
 }): AppointmentContext {
   const clinicsByName = new Map<string, ClinicRow>();
   for (const clinic of input.clinics) {
@@ -123,6 +126,7 @@ export function buildAppointmentContext(input: {
     rescheduledTo, rescheduledFrom, inboundByAppointment,
     leadIds: new Set(input.leads.map((l) => l.id)),
     leadsByPhone, inboundByPhone,
+    leadsWithCalls: new Set(input.callLogs.flatMap((call) => (call.lead_id ? [call.lead_id] : []))),
   };
 }
 
@@ -252,6 +256,19 @@ export function linkedVisitsById(rows: Array<Pick<AppointmentRow, 'id' | 'status
   return new Map(rows.map((row) => [row.id, { status: row.status, created_at: row.created_at, moved: /reschedul/.test(norm(row.status)) || parents.has(row.id) }]));
 }
 
+/**
+ * Where 'View booking call' goes: the inbound call that links this visit (deep link to that call,
+ * opened in the caller's own case, which always lists it), else the calls tab of the website lead
+ * the outbound agent booked for, when that lead has a call log. null hides the link.
+ */
+export function bookingCallHref(row: AppointmentRow, ctx: AppointmentContext, caseHref: string | null): string | null {
+  const inbound = ctx.inboundByAppointment.get(row.id);
+  if (inbound) return `/leads/${inbound.id}/conversations/calls?call=${encodeURIComponent(inbound.id)}`;
+  const leadHasCalls = !!row.lead_id && ctx.leadsWithCalls.has(row.lead_id);
+  if (bookedBy(row, ctx) === 'Outbound AI agent' && caseHref && leadHasCalls) return `${caseHref}/conversations/calls`;
+  return null;
+}
+
 /** One appointments row as the calendar shows it. */
 export function toCalendarAppointment(row: AppointmentRow, ctx: AppointmentContext, rowsById?: Map<string, AppointmentRow>): CalendarAppointment {
   const date = str(row.appointment_date).slice(0, 10);
@@ -259,11 +276,12 @@ export function toCalendarAppointment(row: AppointmentRow, ctx: AppointmentConte
   const startUtc = clinicTimeToUtc(date, str(row.appointment_time).slice(0, 5));
   const clinician = clinicianFor(row, ctx);
   const visitType = norm(row.visit_type);
+  const caseHref = resolveCaseHref(row, ctx, rowsById);
   return {
     id: row.id,
     tebra_appointment_id: row.tebra_appointment_id || null,
     lead_id: row.lead_id,
-    case_href: resolveCaseHref(row, ctx, rowsById),
+    case_href: caseHref,
     patient_name: str(row.patient_name).trim() || 'Patient',
     date,
     start_utc: startUtc,
@@ -280,6 +298,7 @@ export function toCalendarAppointment(row: AppointmentRow, ctx: AppointmentConte
     rescheduled_to_id: ctx.rescheduledTo.get(row.id) ?? null,
     booked_at: row.created_at,
     booked_by: bookedBy(row, ctx),
+    booking_call_href: bookingCallHref(row, ctx, caseHref),
   };
 }
 
@@ -472,21 +491,41 @@ export function callFacts(structured: unknown): Array<{ label: string; value: st
   return facts;
 }
 
+const TRANSCRIPT_ROLE: Record<string, TranscriptMessage['role']> = { agent: 'agent', patient: 'patient' };
+
+/**
+ * call_logs.transcript / inbound_calls.transcript (jsonb [{role, text, t}], written by the backend)
+ * -> transcript lines. Lines with an unknown role or empty text are dropped; a t that is not a
+ * finite number >= 0 becomes null (the UI hides the offset). Not a list, or nothing usable -> null.
+ */
+export function parseTranscript(raw: unknown): TranscriptMessage[] | null {
+  if (!Array.isArray(raw)) return null;
+  const messages = raw.flatMap((item): TranscriptMessage[] => {
+    if (!item || typeof item !== 'object') return [];
+    const { role, text, t } = item as Record<string, unknown>;
+    const speaker = typeof role === 'string' ? TRANSCRIPT_ROLE[role] : undefined;
+    const line = typeof text === 'string' ? text.trim() : '';
+    if (!speaker || !line) return [];
+    return [{ role: speaker, text: line, at_seconds: typeof t === 'number' && Number.isFinite(t) && t >= 0 ? t : null }];
+  });
+  return messages.length ? messages : null;
+}
+
 /** call_logs.notes written by the backend when no analysis ran ('[auto-fallback] <ended reason>'): not a summary. */
 const MACHINE_NOTE = /^\[auto-fallback\]/i;
 
-/** An outbound AI call (call_logs row) as a call session. */
-export function callSessionFromLog(row: CallLogRow): CallSession {
+/** An outbound AI call (call_logs row) as a call session. `transcript` = the raw call_logs.transcript jsonb. */
+export function callSessionFromLog(row: CallLogRow, transcript?: unknown): CallSession {
   const analysis = asAnalysis(row.structured_output);
   return {
     id: row.id,
     direction: norm(row.call_direction) === 'inbound' ? 'inbound' : 'outbound',
-    started_at: str(row.called_at ?? row.created_at),
-    duration_seconds: callDuration(row.duration_seconds),
+    started_at: str(row.started_at ?? row.called_at ?? row.created_at),
+    duration_seconds: callDuration(row.duration_seconds, row.started_at, row.ended_at),
     ...callOutcome({ call_status: row.call_status, outcome: row.outcome, analysed: analysis.outcome }),
     summary: (MACHINE_NOTE.test(str(row.notes).trim()) ? '' : str(row.notes).trim()) || str(analysis.reason).trim() || null,
     facts: callFacts(row.structured_output),
-    transcript: null,
+    transcript: parseTranscript(transcript),
   };
 }
 
@@ -525,8 +564,8 @@ function isBefore(a: string | null | undefined, b: string | null | undefined): b
   return Number.isFinite(x) && Number.isFinite(y) && x < y;
 }
 
-/** An inbound call (inbound_calls row) as a call session. */
-export function callSessionFromInbound(row: InboundCallRow, visit?: LinkedVisit | null): CallSession {
+/** An inbound call (inbound_calls row) as a call session. `transcript` = the raw inbound_calls.transcript jsonb. */
+export function callSessionFromInbound(row: InboundCallRow, visit?: LinkedVisit | null, transcript?: unknown): CallSession {
   const facts: Array<{ label: string; value: string }> = [];
   const route = norm(row.route);
   if (route) facts.push({ label: 'Request', value: ROUTE_LABEL[route] ?? visitLabel(route, { visitTypes: new Map() }) });
@@ -539,7 +578,7 @@ export function callSessionFromInbound(row: InboundCallRow, visit?: LinkedVisit 
     ...inboundCallOutcome(row, visit),
     summary: str(row.notes).trim() || null,
     facts,
-    transcript: null,
+    transcript: parseTranscript(transcript),
   };
 }
 

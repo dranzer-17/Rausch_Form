@@ -144,6 +144,8 @@ export type CalendarAppointment = {
   /** appointments.created_at */
   booked_at: string | null;
   booked_by: 'Outbound AI agent' | 'Inbound AI agent' | null;
+  /** 'View booking call': '/leads/<id>/conversations/calls[?call=<inbound call id>]', or null to hide it. */
+  booking_call_href: string | null;
 };
 
 // ---- Lead workspace: calls, texts, timeline ----
@@ -164,7 +166,7 @@ export type CallSession = {
   outcome_label: CallOutcomeLabel;
   summary: string | null;
   facts: Array<{ label: string; value: string }>;
-  /** Always null in Phase 1; filled once full transcripts are saved (Phase 2). */
+  /** Full call transcript (call_logs / inbound_calls.transcript); null when none was saved (older calls, no-answer). Lead detail only, never in the snapshot. */
   transcript: TranscriptMessage[] | null;
 };
 

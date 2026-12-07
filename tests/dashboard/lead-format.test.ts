@@ -14,7 +14,7 @@ function visit(id: string, startUtc: string, patch: Partial<CalendarAppointment>
     start_utc: startUtc, end_utc: new Date(Date.parse(startUtc) + 3_600_000).toISOString(), duration_minutes: 60,
     clinic: 'Laguna Niguel', clinician_id: null, clinician_name: 'Jordan Lee', visit_type: 'evaluation', visit_label: 'Evaluation',
     service: 'Physical Therapy', status: 'scheduled', rescheduled_from_id: null, rescheduled_to_id: null,
-    booked_at: null, booked_by: null, ...patch,
+    booked_at: null, booked_by: null, booking_call_href: null, ...patch,
   };
 }
 
