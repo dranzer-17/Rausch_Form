@@ -195,3 +195,7 @@ export function outreachHeadline({ stage, paused, calledIn }: OutreachState) {
   if (calledIn) return 'Called in · no outbound outreach';
   return paused ? 'Outreach paused' : 'Outreach in progress';
 }
+
+/** Last line the backend adds to a cut transcript (app/services/call_transcript.py TRUNCATED_MARKER): a note, not speech. */
+export const TRUNCATED_MARKER = '[transcript truncated]';
+export const isTruncatedMarker = (message: { text: string }): boolean => message.text.trim() === TRUNCATED_MARKER;

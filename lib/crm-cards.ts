@@ -231,7 +231,8 @@ function makeRecord(lead: LeadRow | null, calls: InboundCallRow[], stats: CallSt
     last_call_at: lastCallAt,
     last_activity_at: lastActivity,
     first_seen_at: firstSeen,
-    allowed_stages: allowedStages(kind, built.inboundLiveVisit),
+    // A lead whose visits were all cancelled shows as Closed; Booked would only bounce back, so it is not offered.
+    allowed_stages: allowedStages(kind, built.inboundLiveVisit).filter((stage) => !(stage === 'booked' && built.lead.next_step === VISIT_CANCELLED)),
   };
   const names = [lead?.full_name, ...sorted.map((call) => call.caller_name)];
   return {

@@ -2,6 +2,7 @@ import { LEAD_STAGES, type LeadStage } from "@/components/dashboard/dashboard-da
 import { setCardStage } from "@/lib/crm";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { STAGE_LABEL } from "@/lib/lead-filters";
+import { isUuid } from "@/lib/uuid";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ const isLeadStage = (value: unknown): value is LeadStage => typeof value === "st
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await getAuthenticatedUser())) return Response.json({ detail: "Please sign in again." }, { status: 401 });
   const { id } = await params;
+  if (!isUuid(id)) return Response.json({ detail: "Lead not found." }, { status: 404 });
   const body: unknown = await request.json().catch(() => null);
   const stage = body && typeof body === "object" ? (body as { stage?: unknown }).stage : undefined;
   if (!isLeadStage(stage)) return Response.json({ detail: "Choose a valid stage." }, { status: 400 });

@@ -158,6 +158,20 @@ describe('card stages and allowed moves', () => {
     assert.equal(cards({ calls: [call({ id: uuid(3), caller_number: phone, crm_status: 'follow_up' })] })[0].card.lead_stage, null);
   });
 
+  it('a lead whose visits were all cancelled is Closed and cannot be dropped on Booked (it would bounce back)', () => {
+    const booked = lead({ id: uuid(10), queue_status: 'complete', lead_outcome: 'booked' });
+    const cancelled: VisitLinkRow[] = [{ id: uuid(50), lead_id: uuid(10), rescheduled_from_id: null, status: 'cancelled' }];
+    const [gone] = cards({ leads: [booked], visits: cancelled });
+    assert.equal(gone.card.stage, 'closed');
+    assert.equal(gone.card.next_step, 'Visit cancelled');
+    assert.equal(gone.card.allowed_stages.includes('booked'), false);
+    assert.deepEqual(gone.card.allowed_stages, ['new', 'cadence', 'attention', 'closed']);
+    assert.equal(planStageMove(gone, 'booked'), null);
+    const live: VisitLinkRow[] = [{ id: uuid(51), lead_id: uuid(10), rescheduled_from_id: null, status: 'scheduled' }];
+    assert.equal(cards({ leads: [booked], visits: live })[0].card.stage, 'booked');
+    assert.equal(cards({ leads: [lead({ id: uuid(11) })] })[0].card.allowed_stages.includes('booked'), true, 'a new lead can still be marked Booked');
+  });
+
   it('activity is the newest of created, last call, sms and inbound calls', () => {
     const [record] = cards({
       leads: [lead({ id: uuid(10), phone: '9495550100', created_at: '2026-11-01T00:00:00Z', sms_sent_at: '2026-11-03T00:00:00Z' })],

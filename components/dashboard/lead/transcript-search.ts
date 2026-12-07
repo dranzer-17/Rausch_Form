@@ -2,6 +2,7 @@
 // unit-tested with node:test. Matching is plain text, case-insensitive, and never
 // builds a RegExp, so characters such as ( ) * ? in a query are taken literally.
 import type { TranscriptMessage } from '../dashboard-data.ts';
+import { isTruncatedMarker } from './lead-format.ts';
 
 export type HighlightPart = { text: string; hit: boolean };
 
@@ -15,7 +16,7 @@ export function matchLines(messages: TranscriptMessage[], query: string): number
   if (!search) return [];
   const hits: number[] = [];
   messages.forEach((message, index) => {
-    if (message.text.toLowerCase().includes(search)) hits.push(index);
+    if (!isTruncatedMarker(message) && message.text.toLowerCase().includes(search)) hits.push(index);
   });
   return hits;
 }

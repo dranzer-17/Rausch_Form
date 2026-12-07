@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import type { TranscriptMessage } from '../dashboard-data';
-import { transcriptOffset } from './lead-format';
+import { isTruncatedMarker, transcriptOffset } from './lead-format';
 import { highlightParts, matchLines } from './transcript-search';
 import './lead.css';
 
@@ -72,6 +72,7 @@ function TranscriptChat({ messages, durationLabel, patientLabel, initialQuery }:
 
 /** One line of the call; `query` is set only on matching lines, which get <mark> highlights. */
 function TranscriptBubble({ message, patientLabel, query }: { message: TranscriptMessage; patientLabel: string; query: string }) {
+  if (isTruncatedMarker(message)) return <li className="transcript-note">The rest of this long call was not saved.</li>;
   const offset = transcriptOffset(message.at_seconds);
   const speaker = message.role === 'agent' ? 'AI agent' : patientLabel;
   const parts = query ? highlightParts(message.text, query) : [{ text: message.text, hit: false }];

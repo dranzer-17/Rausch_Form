@@ -196,7 +196,7 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
       if (!response.ok) {
         throw new Error(clientErrorMessage(data.detail, failureCopy));
       }
-      showNotice(successMessage);
+      if (successMessage) showNotice(successMessage);
       setReloadKey((value) => value + 1);
       return data;
     } catch (error) {
@@ -237,8 +237,15 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
   const visibleSnapshot = useMemo(() => filterSnapshot(snapshot, selectedLocation), [snapshot, selectedLocation]);
   const locations = locationOptions(snapshot.clinics);
   const owners = useMemo(() => Array.from(new Set(['Unassigned', ...staff.map((member) => member.display_name)])), [staff]);
-  const moveCard = async (card: LeadCard, stage: LeadStage) =>
-    await action(`leads/${card.id}/stage`, 'POST', { stage }) as LeadCard | null;
+  const moveCard = async (card: LeadCard, stage: LeadStage) => {
+    // No generic "Saved" toast: the card may land in another stage than the one it was dropped on.
+    const moved = await action(`leads/${card.id}/stage`, 'POST', { stage }, '') as LeadCard | null;
+    if (moved) {
+      if (moved.stage === stage) showNotice(`${card.full_name} moved to ${statusMeta[stage].label}.`);
+      else showNotice(`${card.full_name} stays in ${statusMeta[moved.stage].label}: ${moved.next_step ?? 'the visit status decides this stage'}.`, 'error');
+    }
+    return moved;
+  };
   const currentLead = leadId && detail?.lead.id === leadId ? { id: leadId, full_name: detail.lead.full_name } : null;
 
   function searchDashboard(event: FormEvent) {
