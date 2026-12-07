@@ -1,5 +1,6 @@
 import "server-only";
 import postgres from "postgres";
+import { phoneLast10, phoneSearchDigits } from "@/lib/crm-shape";
 
 // The ONLY module that reads or writes the Rausch database (leads, inbound calls,
 // appointments, call logs, SMS). Pages and API routes call these functions and never
@@ -101,7 +102,8 @@ export type SmsSummaryRow = { lead_id: string | null; direction: string | null; 
 export type SmsRow = SmsSummaryRow & { id: string; message: string | null; created_at: string | null };
 
 export type LeadPatch = Partial<Pick<LeadRow, "queue_status" | "lead_outcome" | "call_attempts" | "sms_sent_at">> & { updated_at: string };
-export type InboundCallPatch = { crm_status: string; updated_at: string };
+/** One board stage move: the website lead's new fields and/or new inbound crm_status values, written together. */
+export type StageMoveWrite = { lead: { id: string; patch: LeadPatch } | null; inbound: Array<{ id: string; crm_status: string }> };
 export type NewLead = {
   full_name: string;
   phone: string;
@@ -113,10 +115,14 @@ export type NewLead = {
   call_attempts: number;
 };
 
-/** Everything one dashboard refresh needs, loaded in one call. */
-export type SnapshotRows = ReferenceRows & {
-  leads: LeadRow[];
-  inboundCalls: InboundCallRow[];
+/** Outbound AI calls per website lead (call_logs GROUP BY lead_id). */
+export type CallStatsRow = { lead_id: string; call_count: number; last_call_at: string | null };
+
+/** What the board cards are built from (lib/crm-cards.ts). No transcripts. */
+export type CardRows = { leads: LeadRow[]; inboundCalls: InboundCallRow[]; callStats: CallStatsRow[] };
+
+/** Everything one dashboard refresh needs, loaded in one call. Leads are only counted, never shipped whole. */
+export type SnapshotRows = ReferenceRows & CardRows & {
   appointments: AppointmentRow[];
   /** Every appointment ever (4 small columns), for the booked-vs-cancelled lead stage. */
   visitLinks: VisitLinkRow[];
@@ -124,7 +130,30 @@ export type SnapshotRows = ReferenceRows & {
   smsMessages: SmsSummaryRow[];
   /** SMS sends logged by the backend in the activity window. */
   notifications: NotificationSummaryRow[];
+  /** Inbound + outbound calls whose call time falls on today (clinic day). */
+  callsToday: number;
 };
+
+/** Row-level Calls page filters (lib/call-filters.ts resolves presets to instants first). */
+export type CallRowQuery = {
+  direction: "all" | "inbound" | "outbound";
+  /** Inclusive start / exclusive end (ISO); null = open. */
+  fromIso: string | null;
+  toIso: string | null;
+  location: string | null;
+  /** Trimmed search text; '' = none. */
+  q: string;
+};
+
+/** An inbound call for the Calls page (no transcript text). */
+export type InboundCallListRow = Pick<InboundCallRow, "id" | "crm_status" | "appointment_id" | "caller_name" | "caller_number" | "location" | "route" | "duration_seconds" | "started_at" | "ended_at" | "created_at"> & { has_transcript: boolean };
+/** An outbound AI call for the Calls page, with its lead's name/phone/location (no transcript text). */
+export type OutboundCallListRow = Pick<CallLogRow, "id" | "lead_id" | "call_status" | "outcome" | "duration_seconds" | "started_at" | "ended_at" | "called_at" | "created_at"> & {
+  analysed_outcome: string | null; has_transcript: boolean; full_name: string | null; phone: string | null; location: string | null;
+};
+/** Visit facts an inbound call outcome needs (the visits it points at plus their reschedule children). */
+export type VisitFactRow = Pick<AppointmentRow, "id" | "status" | "created_at" | "rescheduled_from_id">;
+export type CallListRows = { inbound: InboundCallListRow[]; outbound: OutboundCallListRow[]; visits: VisitFactRow[] };
 
 /** A staff login (table staff_users). password_hash is bcrypt. */
 export type StaffUserRow = { id: string; email: string; password_hash: string; full_name: string | null; active: boolean };
@@ -197,7 +226,10 @@ function windowStart(days: number): string {
   return new Date(Date.now() - days * 86_400_000).toISOString();
 }
 
-/** SQL for the last 10 digits of a phone column, so '+1 (949) 555-0100' and '9495550100' match. */
+/**
+ * SQL for the last 10 digits of a phone column, so '+1 (949) 555-0100' and '9495550100' match.
+ * Migration 010 indexes exactly this expression on leads.phone and inbound_calls.caller_number.
+ */
 function last10(db: Sql, column: string): Fragment {
   return db`right(regexp_replace(${db(column)}, '[^0-9]', '', 'g'), 10)`;
 }
@@ -214,25 +246,128 @@ export async function loadReferenceRows(): Promise<ReferenceRows> {
   return { clinics, clinicians, visitTypes };
 }
 
-/** `appointmentsFrom` (YYYY-MM-DD, clinic time) is the first calendar day loaded; see APPOINTMENT_WINDOW_DAYS. */
-export async function loadSnapshotRows(appointmentsFrom: string): Promise<SnapshotRows> {
+/** Narrow lead / inbound rows and per-lead call stats for the board cards (about 1k rows; no transcripts). */
+export async function loadCardRows(): Promise<CardRows> {
   const db = sql();
-  const since = windowStart(ACTIVITY_WINDOW_DAYS);
-  const [reference, leads, inboundCalls, appointments, visitLinks, callLogs, smsMessages, notifications] = await Promise.all([
-    loadReferenceRows(),
+  const [leads, inboundCalls, callStats] = await Promise.all([
     readAll<LeadRow>("leads", db`select ${db(LEAD_COLUMNS)} from leads order by created_at desc, id`),
     readAll<InboundCallRow>("inbound_calls", db`select ${db(INBOUND_COLUMNS)} from inbound_calls order by created_at desc, id`),
+    readAll<CallStatsRow>("call_logs", db`select lead_id, count(*)::int as call_count,
+        max(coalesce(started_at, called_at, created_at)) as last_call_at
+      from call_logs where lead_id is not null group by lead_id order by lead_id`),
+  ]);
+  return { leads, inboundCalls, callStats };
+}
+
+/**
+ * The rows of the caller group that holds `id` (a website lead id or an inbound call id): every
+ * lead and inbound call on the same phone (last 10 digits), so lib/crm-cards.ts can rebuild the
+ * card with the same grouping rules as the board. A row with no usable phone is alone.
+ * null when the id is unknown.
+ */
+export async function loadCardGroupRows(id: string): Promise<CardRows | null> {
+  const db = sql();
+  const [lead, call] = await Promise.all([getLead(id), getInboundCall(id)]);
+  if (!lead && !call) return null;
+  const key = phoneLast10(lead ? lead.phone : call!.caller_number);
+  let leads: LeadRow[] = lead ? [lead] : [];
+  let inboundCalls: InboundCallRow[] = call ? [call] : [];
+  if (key) {
+    [leads, inboundCalls] = await Promise.all([
+      readAll<LeadRow>("leads", db`select ${db(LEAD_COLUMNS)} from leads where ${last10(db, "phone")} = ${key} order by created_at desc, id`),
+      loadInboundCallsByPhone(key),
+    ]);
+  }
+  const leadIds = leads.map((row) => row.id);
+  const callStats = leadIds.length
+    ? await readAll<CallStatsRow>("call_logs", db`select lead_id, count(*)::int as call_count,
+        max(coalesce(started_at, called_at, created_at)) as last_call_at
+      from call_logs where lead_id = any(${leadIds}::uuid[]) group by lead_id order by lead_id`)
+    : [];
+  return { leads, inboundCalls, callStats };
+}
+
+/** Every appointment ever (4 small columns): which visit chains are still live. */
+export async function loadVisitLinks(): Promise<VisitLinkRow[]> {
+  const db = sql();
+  return readAll<VisitLinkRow>("appointments", db`select id, lead_id, rescheduled_from_id, status from appointments order by id`);
+}
+
+/**
+ * `appointmentsFrom` (YYYY-MM-DD, clinic time) is the first calendar day loaded; see APPOINTMENT_WINDOW_DAYS.
+ * `today` is the clinic day as [start, next day start) ISO instants, for calls_today.
+ */
+export async function loadSnapshotRows(appointmentsFrom: string, today: { fromIso: string; toIso: string }): Promise<SnapshotRows> {
+  const db = sql();
+  const since = windowStart(ACTIVITY_WINDOW_DAYS);
+  const [reference, cardRows, appointments, visitLinks, callLogs, smsMessages, notifications, todayCalls] = await Promise.all([
+    loadReferenceRows(),
+    loadCardRows(),
     // Every status (cancelled and old rescheduled slots show on the calendar); metrics filter later.
     readAll<AppointmentRow>("appointments", db`select ${db(APPOINTMENT_COLUMNS)} from appointments
       where appointment_date >= ${appointmentsFrom}::date
       order by appointment_date, appointment_time, id`),
-    readAll<VisitLinkRow>("appointments", db`select id, lead_id, rescheduled_from_id, status from appointments order by id`),
+    loadVisitLinks(),
     readAll<CallLogSummaryRow>("call_logs", db`select ${db(CALL_SUMMARY_COLUMNS)} from call_logs where created_at >= ${since} order by id`),
     readAll<SmsSummaryRow>("sms_conversations", db`select ${db(SMS_SUMMARY_COLUMNS)} from sms_conversations where created_at >= ${since} order by id`),
     readAll<NotificationSummaryRow>("notification_log", db`select lead_id, appointment_id, notification_type, channel, status
       from notification_log where channel = 'sms' and created_at >= ${since} order by id`),
+    readOne<{ n: number }>("calls_today", db`select
+      (select count(*) from inbound_calls
+        where coalesce(started_at, created_at) >= ${today.fromIso} and coalesce(started_at, created_at) < ${today.toIso})
+      + (select count(*) from call_logs
+        where coalesce(started_at, called_at, created_at) >= ${today.fromIso} and coalesce(started_at, called_at, created_at) < ${today.toIso}) as n`),
   ]);
-  return { ...reference, leads, inboundCalls, appointments, visitLinks, callLogs, smsMessages, notifications };
+  return { ...reference, ...cardRows, appointments, visitLinks, callLogs, smsMessages, notifications, callsToday: Number(todayCalls?.n ?? 0) };
+}
+
+/** `like` pattern that matches `text` anywhere, with the wildcards % _ and the escape character escaped. */
+function containsPattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/**
+ * Calls for the Calls page, filtered row by row in SQL (direction, call time range, location,
+ * name/phone search). Call time = inbound coalesce(started_at, created_at); outbound
+ * coalesce(started_at, called_at, created_at) (both indexed in migration 010). Transcripts are
+ * never read, only whether one exists. Outcome filtering and paging happen in lib/crm.ts.
+ */
+export async function loadCallRows(query: CallRowQuery): Promise<CallListRows> {
+  const db = sql();
+  const name = query.q ? containsPattern(query.q.toLowerCase()) : null;
+  const digits = phoneSearchDigits(query.q);
+  const digitPattern = digits ? containsPattern(digits) : null;
+  const inRange = (at: Fragment) => db`${query.fromIso ? db`${at} >= ${query.fromIso}` : db`true`}
+    and ${query.toIso ? db`${at} < ${query.toIso}` : db`true`}`;
+  const inboundAt = db`coalesce(i.started_at, i.created_at)`;
+  const outboundAt = db`coalesce(c.started_at, c.called_at, c.created_at)`;
+  const [inbound, outbound] = await Promise.all([
+    query.direction === "outbound" ? Promise.resolve([]) : readAll<InboundCallListRow>("inbound_calls", db`
+      select i.id, i.crm_status, i.appointment_id, i.caller_name, i.caller_number, i.location, i.route, i.duration_seconds,
+        i.started_at, i.ended_at, i.created_at, (i.transcript is not null) as has_transcript
+      from inbound_calls i
+      where ${inRange(inboundAt)}
+        and ${query.location ? db`i.location = ${query.location}` : db`true`}
+        and ${name ? db`(lower(i.caller_name) like ${name} escape '\\'
+          ${digitPattern ? db`or regexp_replace(i.caller_number, '[^0-9]', '', 'g') like ${digitPattern} escape '\\'` : db``})` : db`true`}
+      order by ${inboundAt} desc nulls last, i.id desc`),
+    query.direction === "inbound" ? Promise.resolve([]) : readAll<OutboundCallListRow>("call_logs", db`
+      select c.id, c.lead_id, c.call_status, c.outcome, c.structured_output->>'outcome' as analysed_outcome, c.duration_seconds,
+        c.started_at, c.ended_at, c.called_at, c.created_at, (c.transcript is not null) as has_transcript,
+        l.full_name, l.phone, l.preferred_location::text as location
+      from call_logs c left join leads l on l.id = c.lead_id
+      where ${inRange(outboundAt)}
+        and ${query.location ? db`l.preferred_location::text = ${query.location}` : db`true`}
+        and ${name ? db`(lower(l.full_name) like ${name} escape '\\'
+          ${digitPattern ? db`or regexp_replace(l.phone, '[^0-9]', '', 'g') like ${digitPattern} escape '\\'` : db``})` : db`true`}
+      order by ${outboundAt} desc nulls last, c.id desc`),
+  ]);
+  const visitIds = [...new Set(inbound.flatMap((row) => (row.appointment_id ? [row.appointment_id] : [])))];
+  const visits = visitIds.length
+    ? await readAll<VisitFactRow>("appointments", db`select id, status, created_at, rescheduled_from_id from appointments
+        where id = any(${visitIds}::uuid[]) or rescheduled_from_id = any(${visitIds}::uuid[]) order by id`)
+    : [];
+  return { inbound, outbound, visits };
 }
 
 export async function getLead(id: string): Promise<LeadRow | null> {
@@ -256,10 +391,10 @@ export async function loadLeadActivity(leadId: string): Promise<{ callLogs: Call
 }
 
 /** Every inbound call from a phone number (matched on its last 10 digits), newest first. */
-export async function loadInboundCallsByPhone(phoneLast10: string): Promise<InboundCallRow[]> {
+export async function loadInboundCallsByPhone(phoneKey: string): Promise<InboundCallRow[]> {
   const db = sql();
   return readAll<InboundCallRow>("inbound_calls", db`select ${db(INBOUND_COLUMNS)} from inbound_calls
-    where ${last10(db, "caller_number")} = ${phoneLast10} order by created_at desc, id`);
+    where ${last10(db, "caller_number")} = ${phoneKey} order by created_at desc, id`);
 }
 
 /**
@@ -321,25 +456,31 @@ export async function loadLeadNotifications(leadId: string | null, appointmentId
     order by created_at, id`);
 }
 
-/** Returns false when no lead has this id. */
-export async function updateLead(id: string, patch: LeadPatch): Promise<boolean> {
-  const db = sql();
+/**
+ * Writes one stage move in a single transaction. Returns false (nothing written) when the lead
+ * or any inbound call no longer exists.
+ */
+export async function applyStageMove(write: StageMoveWrite): Promise<boolean> {
+  const updatedAt = new Date().toISOString();
+  class Missing extends Error {}
   try {
-    const rows = await db`update leads set ${db(defined(patch))} where id = ${id} returning id`;
-    return rows.length > 0;
+    await sql().begin(async (tx) => {
+      if (write.lead) {
+        const rows = await tx`update leads set ${tx(defined(write.lead.patch))} where id = ${write.lead.id} returning id`;
+        if (!rows.length) throw new Missing();
+      }
+      const byStatus = new Map<string, string[]>();
+      for (const { id, crm_status } of write.inbound) byStatus.set(crm_status, [...(byStatus.get(crm_status) ?? []), id]);
+      for (const [status, ids] of byStatus) {
+        const rows = await tx`update inbound_calls set crm_status = ${status}, updated_at = ${updatedAt}
+          where id = any(${ids}::uuid[]) returning id`;
+        if (rows.length !== ids.length) throw new Missing();
+      }
+    });
+    return true;
   } catch (error) {
-    fail("leads", error);
-  }
-}
-
-/** Returns false when no inbound call has this id. */
-export async function updateInboundCall(id: string, patch: InboundCallPatch): Promise<boolean> {
-  const db = sql();
-  try {
-    const rows = await db`update inbound_calls set ${db(defined(patch))} where id = ${id} returning id`;
-    return rows.length > 0;
-  } catch (error) {
-    fail("inbound_calls", error);
+    if (error instanceof Missing) return false;
+    fail("stage move", error);
   }
 }
 

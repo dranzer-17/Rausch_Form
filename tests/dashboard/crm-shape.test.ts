@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   addDays, bookedMetrics, buildAppointmentContext, buildLiveVisitIndex, buildMessages, buildTimeline, callDuration, callFacts, callOutcome,
-  callSessionFromInbound, callSessionFromLog, callsOfSameCaller, clinicDay, clinicTimeToUtc, inboundCallOutcome, inboundCancelledIds, newestFirst,
+  callerGroups, callSessionFromInbound, callSessionFromLog, callsOfSameCaller, clinicDay, clinicTimeToUtc, inboundCallOutcome, inboundCancelledIds, newestFirst,
   normalizeStatus, phoneLast10, pickNextVisit, resolveCaseHref, smsFailureReason, stageWithVisits, textDeliveryCounts, toCalendarAppointments,
   visitCaseResolver, OTHER_LOCATION,
 } from '../../lib/crm-shape.ts';
@@ -178,6 +178,20 @@ describe('resolveCaseHref and booked_by', () => {
     assert.deepEqual(callsOfSameCaller(blank, byPhone).map((c) => c.id), [uuid(67), uuid(68)]);
     assert.deepEqual(callsOfSameCaller(alice, byPhone).map((c) => c.id), [uuid(65)]);
     assert.deepEqual(callsOfSameCaller(bob, byPhone).map((c) => c.id), [uuid(66)]);
+  });
+  it('callerGroups splits a phone the same way as callsOfSameCaller', () => {
+    const alice = inbound({ id: uuid(65), caller_name: 'Alice' });
+    const alice2 = inbound({ id: uuid(69), caller_name: ' ALICE' });
+    const bob = inbound({ id: uuid(66), caller_name: 'Bob' });
+    const blank = inbound({ id: uuid(67), caller_name: null });
+    const ids = (groups: InboundCallRow[][]) => groups.map((g) => g.map((c) => c.id));
+    assert.deepEqual(ids(callerGroups([alice, bob, blank, alice2])), [[uuid(65), uuid(69)], [uuid(66)], [uuid(67)]]);
+    assert.deepEqual(ids(callerGroups([alice, blank])), [[uuid(65), uuid(67)]]);
+    assert.deepEqual(callerGroups([]), []);
+    for (const self of [alice, bob, blank]) {
+      const group = callerGroups([alice, bob, blank, alice2]).find((g) => g.includes(self))!;
+      assert.deepEqual(new Set(group.map((c) => c.id)), new Set(callsOfSameCaller(self, [alice, bob, blank, alice2]).map((c) => c.id)));
+    }
   });
   it('one named caller: blank-name calls on the phone are the same person', () => {
     const alice = inbound({ id: uuid(65), caller_name: 'Alice' });

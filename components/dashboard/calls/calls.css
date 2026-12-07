@@ -1,0 +1,63 @@
+/* Calls page: filter bar, summary line and the paged call table.
+   Colour tokens come from app/globals.css so both themes follow. */
+
+.calls-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+
+.calls-direction { height: 40px; display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow-sm); }
+.calls-direction > * { display: flex; align-items: center; padding: 0 13px; border: 0; border-right: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 13.5px; font-weight: 650; }
+.calls-direction > *:last-child { border-right: 0; }
+.calls-direction .calls-direction-label { background: var(--paper-2); color: var(--muted); font-weight: 600; }
+.calls-direction button.selected { background: var(--blue); color: #fff; }
+[data-theme="dark"] .calls-direction button.selected { color: var(--paper); }
+
+.calls-filter-button { height: 40px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); font-size: 13.5px; font-weight: 650; white-space: nowrap; box-shadow: var(--shadow-sm); }
+.calls-filter-button em { font-style: normal; font-weight: 600; color: var(--muted); }
+.calls-filter-button.on { border-color: var(--blue); background: var(--soft-blue); color: var(--blue); }
+.calls-filter-button.on em { color: inherit; opacity: .8; }
+
+.calls-menu { position: relative; }
+.calls-menu-options { position: absolute; z-index: 80; top: calc(100% + 7px); left: 0; min-width: 220px; display: grid; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); box-shadow: 0 18px 42px #10182824; }
+.calls-menu-options label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 8px; border-radius: 7px; color: var(--ink-2); font-size: 14px; cursor: pointer; }
+.calls-menu-options label:hover { background: var(--paper-2); }
+.calls-menu-options input { width: 16px; height: 16px; accent-color: var(--blue); }
+.calls-menu-options small { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 650; }
+.calls-menu-options .link-button { justify-self: start; margin: 6px 8px 2px; color: var(--accent-ink); font-size: 13px; }
+.calls-menu-options .link-button:disabled { color: var(--muted); text-decoration: none; }
+
+.calls-filter-bar .calls-clinic { width: 200px; }
+.calls-filter-bar .calls-clinic .select-menu-trigger { height: 40px; font-size: 13.5px; font-weight: 600; }
+.calls-filter-bar .calls-search { width: 250px; height: 40px; padding: 0 12px; }
+.calls-search input { border: 0; outline: 0; width: 100%; min-width: 0; background: transparent; color: var(--ink); font-size: 14px; }
+
+.calls-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.calls-chip { height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 5px 0 11px; border: 1px solid #c7d0f0; border-radius: 999px; background: var(--soft-blue); color: var(--blue); font-size: 12.5px; font-weight: 700; }
+.calls-chip button { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--blue) 12%, transparent); color: inherit; font-size: 13px; line-height: 1; }
+[data-theme="dark"] .calls-chip { border-color: var(--line); }
+.calls-chips .link-button { color: var(--accent-ink); font-size: 13px; }
+
+.calls-summary { min-height: 20px; margin: 0 0 12px; color: var(--ink-2); font-size: 13px; font-weight: 600; }
+
+.calls-panel { padding: 0; overflow: hidden; }
+/* The table scrolls inside the panel so the page itself stays one screen tall. */
+.calls-scroll { max-height: calc(100vh - 360px); min-height: 280px; overflow: auto; overscroll-behavior: contain; }
+.calls-table thead th { position: sticky; top: 0; z-index: 1; padding-top: 14px; background: var(--paper); box-shadow: inset 0 -1px var(--line); }
+.calls-table td { padding: 12px 14px; }
+.calls-table td:first-child, .calls-table th:first-child { padding-left: 20px; }
+.calls-table td strong { color: var(--ink); font-weight: 650; white-space: nowrap; }
+.calls-table td .muted { font-size: 13px; }
+.calls-table .text-action { white-space: nowrap; }
+/* The table shows plain outcome pills (no dot), as in the approved mock. */
+.calls-table .outcome-chip i { display: none; }
+
+.calls-sentinel { height: 1px; }
+.calls-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--paper); color: var(--ink-2); font-size: 13px; }
+.calls-loading { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
+.calls-loading i { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: calls-spin .8s linear infinite; }
+.calls-end { color: var(--muted); font-weight: 650; }
+@keyframes calls-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .calls-loading i { animation: none; } }
+
+@media (max-width: 760px) {
+  .calls-filter-bar .calls-clinic, .calls-filter-bar .calls-search { width: 100%; }
+  .calls-scroll { max-height: calc(100vh - 220px); }
+}

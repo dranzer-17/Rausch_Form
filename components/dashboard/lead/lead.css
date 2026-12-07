@@ -140,6 +140,7 @@ a.visit-row:hover, a.visit-row:focus-visible { border-color: var(--accent-ink); 
 [data-theme="dark"] .call-facts.booked, [data-theme="dark"] .outcome-chip.ok, [data-theme="dark"] .visit-status.scheduled, [data-theme="dark"] .timeline-tag.success { border-color: #1f5a3a; background: #10301f; color: var(--success-ink); }
 [data-theme="dark"] .outcome-chip.warn, [data-theme="dark"] .call-facts.rescheduled, [data-theme="dark"] .visit-status.rescheduled, [data-theme="dark"] .visit-moved, [data-theme="dark"] .timeline-tag.warning { border-color: #5a4a1e; background: #3a2a10; color: var(--warning-ink); }
 [data-theme="dark"] .outcome-chip.danger, [data-theme="dark"] .visit-status.cancelled, [data-theme="dark"] .timeline-tag.danger, [data-theme="dark"] .contact-rule.on, [data-theme="dark"] .call-facts.cancelled { background: #3a1614; color: #ff9a8f; }
+[data-theme="dark"] .outcome-chip.muted { background: var(--paper-2); color: var(--ink-2); }
 [data-theme="dark"] a.visit-row:hover, [data-theme="dark"] a.visit-row:focus-visible { background: var(--paper-2); }
 [data-theme="dark"] .visit-row.rescheduled { border-color: #5a4a1e; background: #2a2114; }
 [data-theme="dark"] .transcript-bubble.agent { background: var(--soft-blue); }
@@ -163,3 +164,16 @@ a.visit-row:hover, a.visit-row:focus-visible { border-color: var(--accent-ink); 
   .transcript-bubble { max-width: 92%; }
   .transcript-head .transcript-search { height: 44px; }
 }
+
+/* ---- Caller Calls tab: every call from the phone, plus caller details ---- */
+.caller-calls { align-items: start; }
+@media (min-width: 1181px) { .two-col.caller-calls { grid-template-columns: minmax(0, 2.3fr) minmax(280px, 1fr); } }
+.caller-calls-panel { padding-bottom: 8px; }
+.caller-calls-table th:first-child, .caller-calls-table td:first-child { padding-left: 0; }
+.caller-calls-table th, .caller-calls-table td { padding-left: 10px; padding-right: 10px; }
+.caller-calls-table td { padding-top: 12px; padding-bottom: 12px; }
+.caller-calls-table td strong { color: var(--ink); font-size: 14px; font-weight: 650; white-space: nowrap; }
+.caller-calls-table .text-action { white-space: nowrap; }
+.caller-call-summary { min-width: 150px; max-width: 300px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+.caller-calls-table td > .muted { font-size: 13px; }
+.caller-details dd { font-weight: 650; }

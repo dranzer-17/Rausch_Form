@@ -198,9 +198,82 @@ export type TimelineEntry = {
   link: { label: string; href: string } | null;
 };
 
+// ---- Board / list cards (one card per caller) and the Calls page ----
+
+/** outbound = website lead only; inbound = inbound calls only; both = a website lead plus inbound calls from the same caller. */
+export type CallerKind = 'outbound' | 'inbound' | 'both';
+
+/**
+ * One board/list card. `id` is the website lead id (kind outbound | both) or the id of the
+ * NEWEST inbound call in the group (kind inbound). Detail pages accept any call id of the group.
+ */
+export type LeadCard = Lead & {
+  kind: CallerKind;
+  /** The website lead's own stage, before its inbound calls are applied (e.g. booked while a call is open). Null for inbound-only cards. */
+  lead_stage: LeadStage | null;
+  /** Outbound call_logs + inbound calls in the group. */
+  call_count: number;
+  last_call_at: string | null;
+  /** ISO; max(created_at, last_called_at, sms_sent_at, newest inbound call time). The 'activity' date field. */
+  last_activity_at: string;
+  /** ISO; min(lead.created_at, first inbound call). The 'created' date field. */
+  first_seen_at: string;
+  /** Stages this card may be moved to (drop targets). */
+  allowed_stages: LeadStage[];
+};
+
+export type StageColumn = { items: LeadCard[]; next_cursor: string | null; total: number; hidden: boolean };
+
+export type BoardPage = {
+  columns: Record<LeadStage, StageColumn>;
+  total: number;
+  total_per_stage: Record<LeadStage, number>;
+  /** Only when date = smart: per-stage totals with no date limit (for 'of N · last 30 days'). */
+  all_time_per_stage: Record<LeadStage, number> | null;
+};
+
+export type CardPage = {
+  items: LeadCard[];
+  next_cursor: string | null;
+  total: number;
+  total_per_stage: Record<LeadStage, number>;
+  all_time_per_stage: Record<LeadStage, number> | null;
+};
+
+export type CallRow = {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  started_at: string | null;
+  duration_seconds: number | null;
+  outcome: CallOutcome;
+  outcome_label: CallOutcomeLabel;
+  /** Display only; never log it. null -> 'Unknown caller'. */
+  caller_name: string | null;
+  caller_phone: string | null;
+  location: string | null;
+  case_id: string | null;
+  /** '/leads/<case_id>/conversations/calls?call=<id>', or null. */
+  transcript_href: string | null;
+  has_transcript: boolean;
+};
+
+export type CallPage = { items: CallRow[]; next_cursor: string | null; total: number; outcome_counts: Record<CallOutcome, number> };
+
+export type LeadStats = {
+  total: number;
+  contacted: number;
+  /** Last 14 clinic days, oldest first. */
+  created_by_day: Array<{ day: string; count: number }>;
+};
+
 export type Snapshot = {
+  /** Cards per stage, all time, no filters. */
   counts: Record<LeadStage, number>;
-  leads: Lead[];
+  counts_by_location: Record<string, Record<LeadStage, number>>;
+  lead_stats: LeadStats;
+  lead_stats_by_location: Record<string, LeadStats>;
+  /** Inbound + outbound calls that started today (clinic time). */
+  calls_today: number;
   /** All statuses, appointment_date >= appointments_from. */
   appointments: CalendarAppointment[];
   /**
@@ -220,8 +293,18 @@ export type Snapshot = {
   generated_at?: string;
 };
 
+/** Who the case is on the phone: set when the case has inbound calls (kind inbound | both). */
+export type CallerSummary = {
+  kind: CallerKind;
+  phone: string | null;
+  call_count: number;
+  first_call_at: string | null;
+  last_call_at: string | null;
+};
+
 export type LeadDetail = {
   lead: Record<string, unknown> & { id: string; full_name: string; display_id: string };
+  caller: CallerSummary | null;
   events: Array<Record<string, unknown>>;
   /** Oldest first (chat order). */
   messages: LeadMessage[];
@@ -258,9 +341,16 @@ export type StaffMember = {
   role: 'super_admin' | 'employee';
 };
 
+export const LEAD_STAGES: readonly LeadStage[] = ['new', 'cadence', 'attention', 'booked', 'closed'];
+
+export const emptyStageCounts = (): Record<LeadStage, number> => ({ new: 0, cadence: 0, attention: 0, booked: 0, closed: 0 });
+
 export const emptySnapshot: Snapshot = {
-  counts: { new: 0, cadence: 0, attention: 0, booked: 0, closed: 0 },
-  leads: [],
+  counts: emptyStageCounts(),
+  counts_by_location: {},
+  lead_stats: { total: 0, contacted: 0, created_by_day: [] },
+  lead_stats_by_location: {},
+  calls_today: 0,
   appointments: [],
   clinics: [],
   clinicians: [],

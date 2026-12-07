@@ -4,9 +4,9 @@ import Link from './nav';
 import { usePathname, useRouter, useSearchParams } from './nav';
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { cadenceActionDescription, cadenceStepName, cadenceRunSummary, callIdsByEvent, isCadenceStep, reorderCadenceSteps, splitCadenceRuns, type CadenceEvent } from './cadence';
-import { CadenceStep, CadenceVersion, Clinic, emptySnapshot, Lead, LeadCreateInput, LeadDetail, LeadStage, NumberBlock, Snapshot, StaffMember } from './dashboard-data';
-import { AssistantDock, AssistantPage, ThemeToggle, setLeadDragData } from './assistant';
-import { clientErrorMessage, clinicDateKey, clinicDateTime as date, clinicDateTimeValue, clinicTime as time, clinicWallTimeToIso, CLINIC_TZ, CLINIC_TZ_LABEL, defaultAfterUnblock, displayEnum, leadSource, leadTypeLabel, numberBlockMessage, operationalMessage, UNBLOCK_RESULT, type AfterUnblock, sourceLabel, timezoneLabel } from './display';
+import { CadenceStep, CadenceVersion, Clinic, emptySnapshot, emptyStageCounts, Lead, LeadCard, LeadCreateInput, LeadDetail, LeadStage, LeadStats, NumberBlock, Snapshot, StaffMember } from './dashboard-data';
+import { AssistantDock, AssistantPage, ThemeToggle } from './assistant';
+import { clientErrorMessage, clinicDateTime as date, clinicDateTimeValue, clinicTime as time, clinicWallTimeToIso, CLINIC_TZ, CLINIC_TZ_LABEL, defaultAfterUnblock, displayEnum, leadSource, leadTypeLabel, numberBlockMessage, operationalMessage, UNBLOCK_RESULT, type AfterUnblock, timezoneLabel } from './display';
 import type { StaffUser } from './demo-config';
 import { dashboardFetch } from './dashboard-client';
 import { demoLeadTypes, demoLocations, isDemoRecordId } from './demo-config';
@@ -15,6 +15,7 @@ import { AppointmentsPage } from './appointments-page';
 import { calendarHref } from './calendar/calendar-url';
 import { useVisiblePolling } from './use-visible-polling';
 import { Alert, CalendarIcon, Empty, initials, PageTitle, Panel, PauseIcon, PhoneIcon, StatusBadge, StatusGlyph, StatusText, statusMeta } from './ui';
+import { DataTable, ForwardIcon, Skeleton, SkeletonRows, stamp } from './page-parts';
 import { PreviewBadge } from './PreviewBadge';
 import { LeadAppointmentsTab } from './lead/LeadAppointmentsTab';
 import { CallSessionsTab } from './lead/CallSessionsTab';
@@ -22,6 +23,13 @@ import { ActivityTab } from './lead/ActivityTab';
 import { SmsTab } from './lead/SmsTab';
 import { OutreachSummaryTab } from './lead/OutreachSummaryTab';
 import { heroVisit } from './lead/lead-format';
+import { CallerCallsTab } from './lead/CallerCallsTab';
+import { LeadsPage } from './leads/LeadsPage';
+import { CallCountChip, SourceChip } from './leads/CallerChips';
+import { BlockedTag } from './leads/LeadCard';
+import { CallsPage } from './calls/CallsPage';
+import { TodaysWork } from './home/TodaysWork';
+import { ReviewQueue } from './review/ReviewQueue';
 /** Call/SMS metrics cover only recent activity (server window: ACTIVITY_WINDOW_DAYS in lib/db.ts). */
 const ACTIVITY_WINDOW_LABEL = 'last 90 days';
 type DashboardAction = (path: string, method: string, body?: unknown, successMessage?: string) => Promise<Record<string, unknown> | null>;
@@ -38,7 +46,7 @@ function actionFailureCopy(path: string) {
 const PREVIEW_ROUTES: ReadonlySet<string> = new Set(['/administration']);
 
 const nav = [
-  ['/', 'home', 'Home'], ['/leads', 'leads', 'Leads'], ['/appointments', 'appointments', 'Appointments'],
+  ['/', 'home', 'Home'], ['/leads', 'leads', 'Leads'], ['/calls', 'phone', 'Calls'], ['/appointments', 'appointments', 'Appointments'],
   ['/review', 'review', 'Review Queue'], ['/analytics', 'analytics', 'Analytics'],
   ['/administration', 'administration', 'Administration'],
 ] as const;
@@ -46,6 +54,7 @@ const nav = [
 // Inline so there is no icon dependency and both themes inherit currentColor.
 const NAV_ICONS: Record<string, ReactNode> = {
   home: <path d="M3 10.2 12 3l9 7.2V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
+  phone: <path d="M6.6 3.8 9.4 3.4l1.5 4.1-1.8 1.4a13 13 0 0 0 6 6l1.4-1.8 4.1 1.5-.4 2.8a2.6 2.6 0 0 1-2.6 2.2C10 19.6 4.4 14 4.4 6.4a2.6 2.6 0 0 1 2.2-2.6Z" />,
   leads: <><circle cx="9" cy="8" r="3.2" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 11.2a3 3 0 0 0 0-6" /><path d="M17.5 20a5.5 5.5 0 0 0-2.2-4.4" /></>,
   appointments: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><path d="m9.5 15 1.8 1.8 3.5-3.6" /></>,
   review: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.2M12 16.3v.2" /></>,
@@ -206,18 +215,9 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
       const data = await response.json().catch(() => ({})) as Lead & { detail?: string; warning?: string };
       if (!response.ok) throw new Error(clientErrorMessage(data.detail, 'The lead could not be created. Please try again.'));
       const lead = data as Lead;
-      setSnapshot((current) => {
-        const exists = current.leads.some((item) => item.id === lead.id);
-        return {
-          ...current,
-          leads: [lead, ...current.leads.filter((item) => item.id !== lead.id)],
-          counts: exists ? current.counts : {
-            ...current.counts,
-            [lead.stage]: current.counts[lead.stage] + 1,
-          },
-        };
-      });
-      setDetail({ lead, events: [], messages: [], calls: [], appointments: [], next_visit_id: null, timeline: [], history: [] });
+      // Counts, the board and Today's Work all reload from the server.
+      setReloadKey((value) => value + 1);
+      setDetail({ lead, caller: null, events: [], messages: [], calls: [], appointments: [], next_visit_id: null, timeline: [], history: [] });
       setAddingLead(false);
       showNotice(`${lead.full_name} was added to the call list.`);
       return true;
@@ -225,15 +225,6 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
       showNotice(clientErrorMessage(error instanceof Error ? error.message : '', 'The lead could not be created. Please try again.'), 'error');
       return false;
     }
-  }
-
-  function resolveLeadReview(id: string) {
-    setSnapshot((current) => ({
-      ...current,
-      leads: current.leads.map((lead) => lead.id === id ? { ...lead, stage: 'cadence', needs_review: false, review_reason: null, next_step: 'Resume cadence' } : lead),
-      counts: { ...current.counts, attention: Math.max(0, current.counts.attention - 1), cadence: current.counts.cadence + 1 },
-      system: { ...current.system, review_queue: Math.max(0, (current.system.review_queue ?? 1) - 1) },
-    }));
   }
 
   function publishTemplate(id: string, body: string, name: string) {
@@ -245,11 +236,15 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
 
   const visibleSnapshot = useMemo(() => filterSnapshot(snapshot, selectedLocation), [snapshot, selectedLocation]);
   const locations = locationOptions(snapshot.clinics);
+  const owners = useMemo(() => Array.from(new Set(['Unassigned', ...staff.map((member) => member.display_name)])), [staff]);
+  const moveCard = async (card: LeadCard, stage: LeadStage) =>
+    await action(`leads/${card.id}/stage`, 'POST', { stage }) as LeadCard | null;
+  const currentLead = leadId && detail?.lead.id === leadId ? { id: leadId, full_name: detail.lead.full_name } : null;
 
   function searchDashboard(event: FormEvent) {
     event.preventDefault();
     const query = globalQuery.trim();
-    if (query) router.push(`/leads?view=list&search=${encodeURIComponent(query)}`);
+    if (query) router.push(`/leads?view=list&q=${encodeURIComponent(query)}`);
   }
 
   function toggleNavigation() {
@@ -285,7 +280,7 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
           </button>
         </div>
         <p className="nav-caption">Workspace</p>
-        <nav aria-label="Primary navigation">{visibleNav.map(([href, icon, label]) => { const active = href === '/' ? pathname === '/' : pathname.startsWith(href); return <Link className={active ? 'active' : ''} aria-label={label} title={label} aria-current={active ? 'page' : undefined} href={href} key={href} onClick={() => setMobileMenuOpen(false)}><b><NavIcon name={icon} /></b><span>{label}</span>{href === '/review' && snapshot.counts.attention > 0 && <em className="nav-count">{snapshot.counts.attention}</em>}{PREVIEW_ROUTES.has(href) && <PreviewBadge />}</Link>; })}</nav>
+        <nav aria-label="Primary navigation">{visibleNav.map(([href, icon, label]) => { const active = href === '/' ? pathname === '/' : pathname.startsWith(href); return <Link className={active ? 'active' : ''} aria-label={label} title={label} aria-current={active ? 'page' : undefined} href={href} key={href} onClick={() => setMobileMenuOpen(false)}><b><NavIcon name={icon} /></b><span>{label}</span>{href === '/review' && snapshot.counts.attention > 0 && <em className="nav-count">{snapshot.counts.attention}</em>}{href === '/calls' && snapshot.calls_today > 0 && <em className="nav-count" title={`${snapshot.calls_today} calls today`}>{snapshot.calls_today}</em>}{PREVIEW_ROUTES.has(href) && <PreviewBadge />}</Link>; })}</nav>
         <div className="sidebar-footer">Your Practice...Optimized</div>
       </aside>
       {mobileMenuOpen && <button className="nav-scrim" type="button" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)} />}
@@ -300,32 +295,52 @@ export function DashboardShell({ user, staff }: { user: StaffUser; staff: StaffM
           </div>
         </header>
         <div className="demo-banner"><span className="demo-info" aria-hidden="true">i</span><p><strong>Live Rausch data:</strong> leads, inbound calls, appointments and conversations. Cadence, templates, assistant and administration are demo previews.</p></div>
-        <main className="content" id="main-content">{unavailable && !canShowData ? <OfflineState onRetry={retryConnection} /> : <>{unavailable && <div className="connection-notice" role="alert"><p><strong>Updates paused.</strong> You’re viewing the last loaded data. Reconnect before making changes.</p><button className="secondary" type="button" onClick={retryConnection}>Retry connection</button></div>}{renderPage(pathname, search.get('view'), search.get('search'), search.get('stage'), search.get('chat'), visibleSnapshot, connection === 'loading', detail, router, action, () => setAddingLead(true), resolveLeadReview, publishTemplate, user.role, staff)}</>}<footer className="demo-footer">Perform Practice Solutions · Rausch Physical Therapy & Wellness</footer></main>
+        <main className="content" id="main-content">{unavailable && !canShowData ? <OfflineState onRetry={retryConnection} /> : <>{unavailable && <div className="connection-notice" role="alert"><p><strong>Updates paused.</strong> You’re viewing the last loaded data. Reconnect before making changes.</p><button className="secondary" type="button" onClick={retryConnection}>Retry connection</button></div>}{renderPage({ path: pathname, view: search.get('view'), chatId: search.get('chat'), snapshot: visibleSnapshot, loading: connection === 'loading', detail, action, role: user.role, location: selectedLocation === 'All Locations' ? null : selectedLocation, locations, owners, reloadKey, openAddLead: () => setAddingLead(true), onMove: moveCard, onTemplatePublished: publishTemplate })}</>}<footer className="demo-footer">Perform Practice Solutions · Rausch Physical Therapy & Wellness</footer></main>
       </div>
-      {pathname !== '/assistant' && <AssistantDock leads={snapshot.leads} currentPath={pathname} currentLeadId={leadId} />}
+      {pathname !== '/assistant' && <AssistantDock currentPath={pathname} currentLead={currentLead} />}
       {notice && <div className={`toast ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.tone === 'error' ? '!' : '✓'} {notice.message}</div>}
       {addingLead && <AddLeadDialog locations={locations} defaultLocation={selectedLocation === 'All Locations' ? locations[0] : selectedLocation} onAdd={addLead} onClose={() => setAddingLead(false)} />}
     </div>
   );
 }
 
-function renderPage(path: string, view: string | null, query: string | null, stage: string | null, chatId: string | null, snapshot: Snapshot, loading: boolean, detail: LeadDetail | null, router: ReturnType<typeof useRouter>, action: DashboardAction, openAddLead: () => void, onReviewResolved: (id: string) => void, onTemplatePublished: (id: string, body: string, name: string) => void, role: StaffUser['role'], staff: StaffMember[]) {
+type PageContext = {
+  path: string;
+  view: string | null;
+  chatId: string | null;
+  snapshot: Snapshot;
+  loading: boolean;
+  detail: LeadDetail | null;
+  action: DashboardAction;
+  role: StaffUser['role'];
+  /** Header location, or null for All Locations. */
+  location: string | null;
+  locations: readonly string[];
+  owners: string[];
+  reloadKey: number;
+  openAddLead: () => void;
+  onMove: (card: LeadCard, stage: LeadStage) => Promise<LeadCard | null>;
+  onTemplatePublished: (id: string, body: string, name: string) => void;
+};
+
+function renderPage({ path, view, chatId, snapshot, loading, detail, action, role, location, locations, owners, reloadKey, openAddLead, onMove, onTemplatePublished }: PageContext) {
   const requestedLeadId = path.match(/^\/leads\/([0-9a-f-]+)/i)?.[1];
   // Narrowed to a non-null LeadDetail so the lead routes below typecheck; the
   // runtime behaviour is unchanged.
   const leadDetail = requestedLeadId && detail && String(detail.lead.id) === requestedLeadId ? detail : null;
   if (requestedLeadId && !leadDetail) return <SkeletonLeadDetail path={path} />;
-  if (path === '/') return <HomePage snapshot={snapshot} loading={loading} />;
-  if (path === '/leads' && loading && !snapshot.leads.length) return <><PageTitle title="Lead Pipeline" subtitle="Loading the latest pipeline…" /><SkeletonBoard /></>;
-  if (path === '/leads') return <LeadsPage key={`${view}-${query}-${stage}`} snapshot={snapshot} staff={staff} mode={view === 'list' ? 'list' : 'board'} initialQuery={query ?? ''} initialStage={stage && Object.hasOwn(statusMeta, stage) ? stage as LeadStage : null} router={router} onAddLead={openAddLead} action={action} />;
-  if (path === '/assistant') return <AssistantPage leads={snapshot.leads} initialChatId={chatId} />;
+  if (path === '/') return <HomePage snapshot={snapshot} loading={loading} location={location} reloadKey={reloadKey} />;
+  if (path === '/leads') return <LeadsPage mode={view === 'list' ? 'list' : 'board'} defaultLocation={location} locations={locations} owners={owners} onAddLead={openAddLead} onMove={onMove} refreshKey={reloadKey} />;
+  if (path === '/calls') return <CallsPage defaultLocation={location} locations={locations} />;
+  if (path === '/assistant') return <AssistantPage initialChatId={chatId} />;
   if (path === '/appointments') return <AppointmentsPage snapshot={snapshot} loading={loading} />;
-  if (path === '/review') return <ReviewPage snapshot={snapshot} action={action} onResolved={onReviewResolved} loading={loading} />;
-  if (path === '/analytics') return <AnalyticsPage snapshot={snapshot} loading={loading} />;
+  if (path === '/review') return <ReviewQueue location={location} refreshKey={reloadKey} action={action} />;
+  if (path === '/analytics') return <AnalyticsPage snapshot={snapshot} loading={loading} location={location} />;
   if (path.startsWith('/administration') && role !== 'super_admin') return <Empty title="Administrator access required" body="Team members can manage every lead, while organization-wide settings stay protected." />;
   if (path === '/administration') return <AdministrationPage snapshot={snapshot} />;
   if (path === '/administration/cadence') return <GlobalCadencePage snapshot={snapshot} action={action} loading={loading} />;
   if (path === '/administration/templates') return <TemplateStudio snapshot={snapshot} action={action} onPublished={onTemplatePublished} />;
+  if (/^\/leads\/[0-9a-f-]+\/calls$/i.test(path)) return <LeadFrame detail={leadDetail!} tab="calls" action={action} role={role}><CallerCallsTab detail={leadDetail!} /></LeadFrame>;
   if (/^\/leads\/[0-9a-f-]+\/conversations\/sms$/i.test(path)) return <LeadFrame detail={leadDetail!} tab="conversations" action={action} role={role}><SmsTab detail={leadDetail!} /></LeadFrame>;
   if (/^\/leads\/[0-9a-f-]+\/conversations\/calls$/i.test(path)) return <LeadFrame detail={leadDetail!} tab="conversations" action={action} role={role}><CallSessionsTab detail={leadDetail!} /></LeadFrame>;
   if (/^\/leads\/[0-9a-f-]+\/cadence$/i.test(path)) return <LeadFrame detail={leadDetail!} tab="cadence" action={action} role={role}>{isDemoRecordId(leadDetail!.lead.id) ? <LeadCadencePage detail={leadDetail!} action={action} role={role} /> : <OutreachSummaryTab detail={leadDetail!} />}</LeadFrame>;
@@ -351,8 +366,7 @@ function percentOf(part: number, whole: number) {
 
 /** Home 'Outreach at a glance': each bar is a real ratio, never a fixed width. */
 function OutreachGlance({ snapshot }: { snapshot: Snapshot }) {
-  const total = snapshot.leads.length;
-  const contacted = snapshot.leads.filter((lead) => lead.last_contacted_at).length;
+  const { total, contacted } = snapshot.lead_stats;
   const deliveryRate = snapshot.metrics?.messages_delivery_rate ?? null;
   const bookedVisits = snapshot.metrics?.booked_appointments ?? 0;
   const stats = [
@@ -368,36 +382,15 @@ function OutreachGlance({ snapshot }: { snapshot: Snapshot }) {
   </div>)}</div>;
 }
 
-function HomePage({ snapshot, loading }: { snapshot: Snapshot; loading: boolean }) {
-  const work = snapshot.leads.filter((lead) => lead.stage !== 'closed' && lead.stage !== 'booked').slice(0, 5);
+function HomePage({ snapshot, loading, location, reloadKey }: { snapshot: Snapshot; loading: boolean; location: string | null; reloadKey: number }) {
   const upcoming = upcomingVisits(snapshot, 3);
   return <><PageTitle title="Practice Overview" subtitle="A clearer view of every referral, follow-up, and appointment." tools={<Link className="primary" href="/leads">View pipeline <ForwardIcon /></Link>} />
     <section className="practice-welcome"><div><h2>More time for care. Less work behind the scenes.</h2><p>Keep your team focused while every referral finds its next step.</p><Link className="primary" href="/leads">Open lead pipeline <ForwardIcon /></Link></div><svg className="welcome-geometry" viewBox="0 0 300 180" fill="none" strokeWidth="1.7" aria-hidden="true"><path stroke="#ff9919" d="M5 180 137 5l36 102"/><path stroke="#00aeef" d="m177 23 121 157M177 23l-4 84 53 73M173 107 31 180"/></svg></section>
-    {loading && !snapshot.leads.length ? <SkeletonTiles /> : <StatusTiles counts={snapshot.counts} loading={loading} />}
-    <div className="overview-grid"><Panel title="Today’s Work">{loading && !snapshot.leads.length ? <SkeletonRows rows={5} /> : work.length ? <DataTable heads={['Lead', 'Status', 'Next step', 'Due', 'Action']}>{work.map((lead) => <tr key={lead.id}><td><Link href={'/leads/' + lead.id}>{lead.full_name}</Link><small>{lead.display_id}</small></td><td><StatusBadge stage={lead.stage} paused={lead.cadence_state === 'paused'} /></td><td>{lead.next_step ?? '—'}</td><td>{stamp(lead.next_scheduled_for)}</td><td><Link className="text-action" href={'/leads/' + lead.id}>Open <ForwardIcon /></Link></td></tr>)}</DataTable> : <Empty title="Today’s work is clear" body="There are no active leads waiting for outreach." />}</Panel>
-      <Panel title="Outreach at a glance"><OutreachGlance snapshot={snapshot} /></Panel>
+    {loading ? <SkeletonTiles /> : <StatusTiles counts={snapshot.counts} />}
+    <div className="overview-grid"><TodaysWork location={location} refreshKey={reloadKey} />
+      <Panel title="Outreach at a glance">{loading ? <SkeletonRows rows={3} /> : <OutreachGlance snapshot={snapshot} />}</Panel>
     </div>
     <Panel title="Next Appointments">{loading && !snapshot.appointments.length ? <SkeletonRows rows={2} /> : upcoming.length ? <div className="appointment-strip">{upcoming.map((visit) => <Link href={calendarHref({ date: visit.date, appt: visit.id })} key={visit.id}><span className="appointment-icon"><CalendarIcon size={25} /></span><div><small>{new Date(visit.start_utc).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: CLINIC_TZ})}</small><strong>{time(visit.start_utc)}</strong></div><div className="appointment-person"><span>{visit.patient_name}</span><small>{visit.clinic}<br />{visit.clinician_name ?? 'Unassigned'}</small></div></Link>)}</div> : <Empty title="No upcoming appointments" body="Scheduled appointments will appear here." />}</Panel></>;
-}
-
-function ForwardIcon() { return <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 10h14m-5-5 5 5-5 5" /></svg>; }
-
-function Skeleton({ w = '100%', h = 14 }: { w?: string; h?: number }) {
-  return <span className="skeleton" style={{ width: w, height: h }} aria-hidden="true" />;
-}
-
-function SkeletonBoard() {
-  // Mirrors the real board so the layout does not jump when data lands.
-  return <section className="pipeline" aria-busy="true" aria-label="Loading leads">
-    {(['new','cadence','attention','booked','closed'] as LeadStage[]).map((stage,column)=>
-      <article className={`pipeline-column ${stage}`} key={stage}>
-        <header><StatusGlyph stage={stage} /><h2>{statusMeta[stage].label}</h2><small>–</small></header>
-        <div className="lead-stack">{Array.from({length: column===1?3:1}).map((_,row)=>
-          <div className="lead-card skeleton-card" key={row}>
-            <Skeleton w="62%" h={17} /><Skeleton w="45%" /><Skeleton w="52%" h={24} /><Skeleton w="80%" />
-          </div>)}</div>
-      </article>)}
-  </section>;
 }
 
 function SkeletonTiles() {
@@ -408,7 +401,7 @@ function SkeletonTiles() {
 function SkeletonLeadDetail({ path }: { path: string }) {
   // Mirrors LeadFrame: breadcrumb, header, tabs, then the two-column body, so
   // the page does not reflow when the record arrives.
-  const route = path.endsWith('/cadence') ? 'cadence' : /\/(?:activity|history)$/.test(path) ? 'activity' : path.endsWith('/appointments') ? 'appointments' : path.includes('/conversations/calls') ? 'calls' : path.includes('/conversations/sms') ? 'sms' : 'overview';
+  const route = path.endsWith('/cadence') ? 'cadence' : /\/(?:activity|history)$/.test(path) ? 'activity' : path.endsWith('/appointments') ? 'appointments' : path.includes('/conversations/calls') ? 'calls' : path.includes('/conversations/sms') ? 'sms' : path.endsWith('/calls') ? 'callerCalls' : 'overview';
   const panels: Record<string, { left: string; right: string; lower?: string }> = {
     overview: { left: 'Lead information', right: 'Next action', lower: 'Notes' },
     cadence: { left: 'Outreach schedule', right: 'Contact rules' },
@@ -416,6 +409,7 @@ function SkeletonLeadDetail({ path }: { path: string }) {
     appointments: { left: 'Next visit', right: 'Appointment preferences', lower: 'Booking history' },
     sms: { left: 'SMS conversation', right: 'Conversation context', lower: 'Safety' },
     calls: { left: 'Call sessions', right: 'Call transcript', lower: 'Call context' },
+    callerCalls: { left: 'All calls', right: 'Caller details' },
   };
   const layout = panels[route];
   return <div aria-busy="true" aria-label={`Loading lead ${route}`}>
@@ -426,7 +420,7 @@ function SkeletonLeadDetail({ path }: { path: string }) {
       <Skeleton w="104px" h={30} /><Skeleton w="126px" h={30} />
       <div className="record-actions"><Skeleton w="132px" h={40} /><Skeleton w="112px" h={40} /></div>
     </section>
-    <nav className="record-tabs">{['Overview','Conversations','Cadence','Appointments','Activity'].map((tab)=>
+    <nav className="record-tabs">{['Overview','Calls','Conversations','Cadence','Appointments','Activity'].map((tab)=>
       <span key={tab}><Skeleton w={`${tab.length * 8 + 12}px`} /></span>)}</nav>
     <div className={`${route === 'overview' ? 'stack' : 'two-col wide-left'} skeleton-lead-${route}`}>
       <div className="stack">
@@ -437,107 +431,30 @@ function SkeletonLeadDetail({ path }: { path: string }) {
   </div>;
 }
 
-function SkeletonRows({ rows = 4 }: { rows?: number }) {
-  return <div className="skeleton-rows" aria-busy="true">{Array.from({length: rows}).map((_,index)=>
-    <div className="skeleton-row" key={index}>
-      <Skeleton w="104px" h={26} />
-      <div className="skeleton-row-text"><Skeleton w="38%" h={15} /><Skeleton w="58%" /></div>
-      <Skeleton w="88px" />
-    </div>)}</div>;
-}
-
-function LeadsPage({ snapshot, staff, mode, initialQuery, initialStage, router, onAddLead, action }: { snapshot: Snapshot; staff: StaffMember[]; mode: 'board' | 'list'; initialQuery: string; initialStage: LeadStage | null; router: ReturnType<typeof useRouter>; onAddLead: () => void; action: DashboardAction }) {
-  const [query, setQuery] = useState(initialQuery);
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<LeadStage | null>(null);
-  const [moving, setMoving] = useState(false);
-
-  async function drop(stage: LeadStage) {
-    const id = dragging;
-    setOver(null);
-    setDragging(null);
-    if (!id || moving) return;
-    const lead = snapshot.leads.find((item) => item.id === id);
-    if (!lead || lead.stage === stage) return;
-    // Restarting contacts a real patient from day zero, so it is confirmed first.
-    // A booked lead is restartable (a mis-clicked Booked needs an undo), so the
-    // popup names the booking; moving it back to Booked undoes a mis-click here.
-    if (stage === 'new' && !window.confirm(
-      `${lead.stage === 'booked' ? `${lead.full_name} is booked. ` : ''}Restart outreach for ${lead.full_name}?
-
-The remaining schedule is discarded and a new cadence begins from today. They will be called and texted again from the first step.`
-    )) return;
-    setMoving(true);
-    try { await action(`leads/${id}/stage`, 'POST', { stage }); } finally { setMoving(false); }
-  }
-  const [owner, setOwner] = useState('All Owners');
-  const availableOwners = Array.from(new Set([...staff.map((member) => member.display_name), ...snapshot.leads.map((lead) => lead.owner || 'Unassigned')]));
-  const leads = snapshot.leads.filter((lead) =>
-    `${lead.full_name} ${lead.phone ?? ''} ${lead.email ?? ''} ${lead.display_id} ${lead.lead_type ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()) &&
-    (owner === 'All Owners' || (lead.owner || 'Unassigned') === owner) &&
-    (!initialStage || lead.stage === initialStage)
-  );
-  return <><PageTitle title="Lead Pipeline" subtitle="Select a lead to open their workspace." tools={<><div className="segmented" aria-label="Lead view"><Link className={mode === 'list' ? 'selected' : ''} href="/leads?view=list"><span className="view-icon" aria-hidden="true">☷</span>List</Link><Link className={mode === 'board' ? 'selected' : ''} href="/leads"><span className="view-icon" aria-hidden="true">▦</span>Board</Link></div><SelectMenu className="filter-control" ariaLabel="Filter leads by owner" value={owner} onChange={setOwner} options={['All Owners', ...availableOwners].map((item) => ({ value: item, label: item }))} /><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Filter leads by name or contact details" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search leads" /></label><button className="primary" type="button" onClick={onAddLead}>Add Lead</button></>} />
-    {initialStage && <div className="active-filter">Showing {statusMeta[initialStage].label} leads <Link href="/leads">Clear filter</Link></div>}
-    {!leads.length ? <Panel><Empty title="No matching leads" body="Try another owner, location, or search term." /></Panel> : mode === 'board' ? <section className="pipeline">{(['new','cadence','attention','booked','closed'] as LeadStage[]).map((stage) => <article className={`pipeline-column ${stage} ${over === stage ? 'drop-target' : ''}`} key={stage} onDragOver={(event) => { event.preventDefault(); setOver(stage); }} onDragLeave={() => setOver((current) => current === stage ? null : current)} onDrop={(event) => { event.preventDefault(); void drop(stage); }}><header><StatusGlyph stage={stage} /><h2>{statusMeta[stage].label}</h2><small>{leads.filter((lead) => lead.stage === stage).length}</small></header><div className="lead-stack">{leads.filter((lead) => lead.stage === stage).map((lead) => <LeadCard lead={lead} key={lead.id} onOpen={() => router.push(`/leads/${lead.id}`)} dragging={dragging === lead.id} onDragStart={() => setDragging(lead.id)} onDragEnd={() => { setDragging(null); setOver(null); }} />)}{over === stage && dragging && <p className="drop-hint">{stage === 'new' ? 'Drop to restart outreach from day zero' : `Move to ${statusMeta[stage].label}`}</p>}</div></article>)}</section> :
-      <Panel><DataTable className="lead-list" heads={['Lead', 'Status', 'Owner', 'Source', 'Next step', 'Last contact', '']} >{leads.map((lead) => <tr key={lead.id} className={`row-${lead.stage} ${lead.number_block ? 'row-blocked' : ''}`}><td><strong>{lead.full_name}</strong><small>{lead.display_id}</small></td><td><span className="card-tags"><StatusBadge stage={lead.stage} paused={lead.cadence_state === 'paused'} />{lead.number_block && <BlockedTag />}</span></td><td>{lead.owner ?? 'Unassigned'}</td><td>{sourceLabel(lead.source)}</td><td>{lead.next_step ?? 'No planned action'}</td><td>{relative(lead.last_contacted_at)}</td><td><Link className="row-link" href={`/leads/${lead.id}`} aria-label={`Open ${lead.full_name}`}>→</Link></td></tr>)}</DataTable></Panel>}</>;
-}
-
-function ReviewPage({ snapshot, action, onResolved, loading }: { snapshot: Snapshot; action: DashboardAction; onResolved: (id: string) => void; loading: boolean }) {
-  const leads = snapshot.leads.filter((lead) => lead.stage === 'attention');
-  const [selectedId, setSelectedId] = useState(leads[0]?.id ?? '');
-  const [resolving, setResolving] = useState(false);
-  const selected = leads.find((lead) => lead.id === selectedId) ?? leads[0];
-  function reviewNext() {
-    if (!leads.length) return;
-    const index = Math.max(0, leads.findIndex((lead) => lead.id === selected?.id));
-    setSelectedId(leads[(index + 1) % leads.length].id);
-  }
-  async function resolveReview() {
-    if (!selected || resolving) return;
-    setResolving(true);
-    try {
-      if (await action(`review/${selected.id}/resolve`, 'POST', { resolution: 'Reviewed by dashboard operator' })) onResolved(selected.id);
-    } finally { setResolving(false); }
-  }
-  return <><PageTitle title="Review Queue" subtitle="Review uncertain outreach results before trying again." tools={<button className="primary" type="button" disabled={!leads.length} onClick={reviewNext}>Review next</button>} />
-    {loading && !snapshot.leads.length ? <Panel title="Loading review queue"><SkeletonRows rows={4} /></Panel> : !leads.length ? <Panel><Empty title="Review queue is clear" body="There are no unresolved outreach items for this location." /></Panel> : <div className="two-col review-layout"><Panel title={`${leads.length} ${leads.length === 1 ? 'item needs' : 'items need'} attention`}>{leads.map((lead) => <button type="button" className={`review-item ${selected?.id === lead.id ? 'selected' : ''}`} key={lead.id} onClick={() => setSelectedId(lead.id)}><StatusBadge stage="attention" /><strong>{lead.full_name}</strong><span>{operationalMessage(lead.review_reason)}</span><small>{relative(lead.last_contacted_at)}</small></button>)}</Panel>
-      <Panel title={selected?.full_name ?? 'Review details'}>{selected && <><dl className="detail-list"><div><dt>Reason</dt><dd>{operationalMessage(selected.review_reason)}</dd></div><div><dt>Current status</dt><dd><StatusBadge stage="attention" /></dd></div><div><dt>Safe next step</dt><dd>Review the lead details before trying again.</dd></div></dl><Alert tone="warning">Unconfirmed results require staff review before another attempt.</Alert><button className="primary full" type="button" disabled={resolving} onClick={resolveReview}>{resolving ? 'Resolving…' : 'Resolve review'}</button></>}</Panel></div>}</>;
-}
-
-function leadMovementSeries(snapshot: Snapshot) {
-  // Buckets leads by creation date over the trailing fortnight. Days with no
-  // leads stay in the series as zero, so the shape of the chart is honest.
-  const days = 14;
-  const buckets = new Map<string, number>();
-  const labels: string[] = [];
-  const today = new Date();
-  for (let offset = days - 1; offset >= 0; offset -= 1) {
-    const day = new Date(today);
-    day.setDate(today.getDate() - offset);
-    const key = clinicDateKey(day);
-    labels.push(key);
-    buckets.set(key, 0);
-  }
-  for (const lead of snapshot.leads) {
-    const key = clinicDateKey(String(lead.created_at ?? ''));
-    if (buckets.has(key)) buckets.set(key, (buckets.get(key) ?? 0) + 1);
-  }
-  const points = labels.map((key) => ({
-    label: new Date(`${key}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: CLINIC_TZ }),
-    value: buckets.get(key) ?? 0,
+/** Leads created per clinic day over the trailing fortnight; days with none stay as zero. */
+function leadMovementSeries(stats: LeadStats) {
+  const points = stats.created_by_day.map(({ day, count }) => ({
+    label: new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: CLINIC_TZ }),
+    value: count,
   }));
   return { points, max: Math.max(...points.map((point) => point.value), 0) };
 }
 
-function AnalyticsPage({ snapshot, loading }: { snapshot: Snapshot; loading: boolean }) {
+/** CSV of every case (all time) for the chosen location, built by the server. */
+function exportReportHref(location: string | null) {
+  const params = new URLSearchParams({ date: 'all' });
+  if (location) params.set('location', location);
+  return `/api/crm/cards/export?${params.toString()}`;
+}
+
+function AnalyticsPage({ snapshot, loading, location }: { snapshot: Snapshot; loading: boolean; location: string | null }) {
   const total = Object.values(snapshot.counts).reduce((sum, value) => sum + value, 0);
   const m = snapshot.metrics;
   const pct = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${value}%`);
   const num = (value: number | null | undefined) => (value === null || value === undefined ? '—' : value.toLocaleString());
-  const movement = leadMovementSeries(snapshot);
-  if (loading && !snapshot.leads.length) return <div aria-busy="true" aria-label="Loading analytics"><PageTitle title="Analytics" subtitle="Loading pipeline movement and outreach outcomes…" /><SkeletonTiles /><div className="two-col"><Panel title="Leads created · last 14 days"><SkeletonRows rows={4} /></Panel><Panel title="Cadence outcomes"><SkeletonRows rows={4} /></Panel></div><Panel title="Operational indicators"><SkeletonRows rows={3} /></Panel></div>;
-  return <><PageTitle title="Analytics" subtitle="A concise view of pipeline movement and outreach outcomes." tools={<button className="primary" type="button" onClick={() => exportLeadReport(snapshot)}>Export report</button>} /><StatusTiles counts={snapshot.counts} />
+  const movement = leadMovementSeries(snapshot.lead_stats);
+  if (loading) return <div aria-busy="true" aria-label="Loading analytics"><PageTitle title="Analytics" subtitle="Loading pipeline movement and outreach outcomes…" /><SkeletonTiles /><div className="two-col"><Panel title="Leads created · last 14 days"><SkeletonRows rows={4} /></Panel><Panel title="Cadence outcomes"><SkeletonRows rows={4} /></Panel></div><Panel title="Operational indicators"><SkeletonRows rows={3} /></Panel></div>;
+  return <><PageTitle title="Analytics" subtitle="A concise view of pipeline movement and outreach outcomes." tools={<a className="primary" href={exportReportHref(location)} download>Export report</a>} /><StatusTiles counts={snapshot.counts} />
     <div className="two-col"><Panel title="Leads created · last 14 days">{movement.max === 0 ? <Empty title="No leads yet" body="Leads created in the last fourteen days will appear here." /> : <><div className="bar-chart" role="img" aria-label={`Leads created by day. Maximum ${movement.max}.`}>{movement.points.map((point)=><span className="bar" key={point.label} style={{height:`${Math.round(point.value / movement.max * 100)}%`}}><span className="sr-only">{point.label}: {point.value}</span></span>)}</div><div className="axis"><span>{movement.points[0]?.label}</span><span>{movement.points[movement.points.length-1]?.label}</span></div></>}</Panel><Panel title="Cadence outcomes"><Metric label={`Calls reaching a person · ${ACTIVITY_WINDOW_LABEL}`} value={pct(m?.calls_reached_rate)} width={`${m?.calls_reached_rate ?? 0}%`} /><Metric label={`SMS sent without error · ${ACTIVITY_WINDOW_LABEL}`} value={pct(m?.messages_delivery_rate)} width={`${m?.messages_delivery_rate ?? 0}%`} /><Metric label="Booked leads" value={pct(m?.booked_rate)} width={`${m?.booked_rate ?? 0}%`} /><Metric label="Needs review" value={`${snapshot.counts.attention}`} width={`${m?.review_rate ?? 0}%`} tone="amber" /></Panel></div>
     <Panel title="Operational indicators"><div className="metric-grid"><Stat label="Total leads" value={String(total)} trend={`${snapshot.counts.closed} closed`} /><Stat label="Booked visits" value={num(m?.booked_appointments)} trend={`${snapshot.counts.booked} booked leads`} /><Stat label={`SMS sent · ${ACTIVITY_WINDOW_LABEL}`} value={num(m?.messages_sent)} trend={`${num(m?.messages_delivered)} sent without error`} /><Stat label="SMS queued" value={num(m?.messages_pending)} trend={m?.messages_failed ? `${m.messages_failed} failed` : "none failed"} /><Stat label={`Calls completed · ${ACTIVITY_WINDOW_LABEL}`} value={num(m?.calls_completed)} trend={pct(m?.calls_completion_rate)} /><Stat label="Review rate" value={pct(m?.review_rate)} trend={`${snapshot.counts.attention} of ${total}`} /></div></Panel></>;
 }
@@ -836,6 +753,18 @@ function NewTemplateDialog({ onClose, onCreate }: { onClose: () => void; onCreat
   return <ModalShell className="template-dialog" labelId="new-template-title" onClose={onClose}><header><div><h2 id="new-template-title">Add SMS template</h2><p>Create reusable message copy for the outreach team.</p></div><button className="close-button" type="button" onClick={onClose} aria-label="Close template dialog">×</button></header><form onSubmit={submit}><label className="field-label">Template name<input autoFocus value={name} maxLength={120} onChange={(event) => setName(event.target.value)} /></label><label className="field-label">Message body<textarea value={body} maxLength={1600} onChange={(event) => setBody(event.target.value)} /></label><footer><button className="secondary" type="button" onClick={onClose}>Cancel</button><button className="primary" type="submit" disabled={saving || !name.trim() || !body.trim()}>{saving ? 'Adding…' : 'Add template'}</button></footer></form></ModalShell>;
 }
 
+/** Lead workspace tabs. 'Calls (N)' lists every call of the caller and only shows once there is one. */
+function recordTabs(id: string, callCount: number): Array<[key: string, label: string, href: string]> {
+  return [
+    ['overview', 'Overview', `/leads/${id}`],
+    ...(callCount > 0 ? [['calls', `Calls (${callCount})`, `/leads/${id}/calls`] as [string, string, string]] : []),
+    ['conversations', 'Conversations', `/leads/${id}/conversations/sms`],
+    ['cadence', 'Cadence', `/leads/${id}/cadence`],
+    ['appointments', 'Appointments', `/leads/${id}/appointments`],
+    ['activity', 'Activity', `/leads/${id}/activity`],
+  ];
+}
+
 function LeadFrame({ detail, tab, action, role, children }: { detail: LeadDetail; tab: string; action: DashboardAction; role: StaffUser['role']; children: ReactNode }) {
   const lead = detail.lead;
   const id = String(lead.id);
@@ -868,7 +797,7 @@ This removes the lead and everything attached to it - cadence schedule, calls, t
     if (await action(`leads/${id}`,'DELETE')) router.push('/leads');
     else setDeleting(false);
   }
-  return <><div className="breadcrumbs"><Link href="/leads">Lead Pipeline</Link><span>/</span><span>{String(lead.display_id)}</span><span>/</span><strong>{lead.full_name}</strong></div><section className="lead-header"><div className="lead-avatar">{initials(lead.full_name)}</div><div className="lead-identity"><h1>{lead.full_name}</h1><span><PhoneIcon />{phone}</span></div><StatusBadge stage={stage} paused={cadencePaused} />{numberBlock && <BlockedTag />}{total > 0 && !cadenceOver && <span className="version">{String(lead.cadence_version_name ?? detail.cadence_version?.name ?? 'Cadence')} · {progress} of {total}</span>}<span className="location" title={nextVisit ? 'Clinic of the booked visit' : 'Preferred location'}><MapPinIcon />{nextVisit ? `Booked at ${nextVisit.clinic}` : String(lead.location ?? 'Not assigned')}</span><div className="record-actions">{editable && !cadenceOver && <button className="secondary icon-label" type="button" disabled={busy} onClick={toggleCadence} title={cadencePaused ? 'Resume cadence' : 'Pause cadence'}>{cadencePaused ? <PlayIcon /> : <PauseIcon />}{cadencePaused ? 'Resume cadence':'Pause cadence'}</button>}<Link className="primary icon-label" href={`/leads/${id}/conversations/sms`}><EnvelopeIcon />View texts</Link>{editable && role === 'super_admin' && <button className="danger-button icon-label" type="button" disabled={busy || deleting} onClick={removeLead} title="Delete lead" aria-label="Delete lead"><TrashIcon />{deleting ? 'Deleting…' : 'Delete lead'}</button>}</div></section><nav className="record-tabs">{[['overview','Overview',`/leads/${id}`],['conversations','Conversations',`/leads/${id}/conversations/sms`],['cadence','Cadence',`/leads/${id}/cadence`],['appointments','Appointments',`/leads/${id}/appointments`],['activity','Activity',`/leads/${id}/activity`]].map(([key,label,href])=><Link className={tab===key?'active':''} aria-current={tab === key ? 'page' : undefined} href={href} key={key}>{label}</Link>)}</nav>{numberBlock && <Alert tone="danger"><strong>This number is blocked.</strong> No calls or texts will go out to it. {numberBlockMessage(numberBlock)}{editable && role === 'super_admin' && <> <button className="link-button" type="button" onClick={() => setUnblocking(true)}>Unblock number</button></>}</Alert>}{stage === 'attention' && Boolean(lead.review_reason) && <Alert tone="warning"><strong>Needs attention:</strong> {operationalMessage(lead.review_reason)}</Alert>}{children}{unblocking && <UnblockDialog detail={detail} action={action} onClose={() => setUnblocking(false)} />}</>;
+  return <><div className="breadcrumbs"><Link href="/leads">Lead Pipeline</Link><span>/</span><span>{String(lead.display_id)}</span><span>/</span><strong>{lead.full_name}</strong></div><section className="lead-header"><div className="lead-avatar">{initials(lead.full_name)}</div><div className="lead-identity"><h1>{lead.full_name}</h1><span><PhoneIcon />{phone}</span></div><StatusBadge stage={stage} paused={cadencePaused} />{numberBlock && <BlockedTag />}{detail.caller && <><SourceChip kind={detail.caller.kind} /><CallCountChip count={detail.caller.call_count} /></>}{total > 0 && !cadenceOver && <span className="version">{String(lead.cadence_version_name ?? detail.cadence_version?.name ?? 'Cadence')} · {progress} of {total}</span>}<span className="location" title={nextVisit ? 'Clinic of the booked visit' : 'Preferred location'}><MapPinIcon />{nextVisit ? `Booked at ${nextVisit.clinic}` : String(lead.location ?? 'Not assigned')}</span><div className="record-actions">{editable && !cadenceOver && <button className="secondary icon-label" type="button" disabled={busy} onClick={toggleCadence} title={cadencePaused ? 'Resume cadence' : 'Pause cadence'}>{cadencePaused ? <PlayIcon /> : <PauseIcon />}{cadencePaused ? 'Resume cadence':'Pause cadence'}</button>}<Link className="primary icon-label" href={`/leads/${id}/conversations/sms`}><EnvelopeIcon />View texts</Link>{editable && role === 'super_admin' && <button className="danger-button icon-label" type="button" disabled={busy || deleting} onClick={removeLead} title="Delete lead" aria-label="Delete lead"><TrashIcon />{deleting ? 'Deleting…' : 'Delete lead'}</button>}</div></section><nav className="record-tabs">{recordTabs(id, detail.calls.length).map(([key,label,href])=><Link className={tab===key?'active':''} aria-current={tab === key ? 'page' : undefined} href={href} key={key}>{label}</Link>)}</nav>{numberBlock && <Alert tone="danger"><strong>This number is blocked.</strong> No calls or texts will go out to it. {numberBlockMessage(numberBlock)}{editable && role === 'super_admin' && <> <button className="link-button" type="button" onClick={() => setUnblocking(true)}>Unblock number</button></>}</Alert>}{stage === 'attention' && Boolean(lead.review_reason) && <Alert tone="warning"><strong>Needs attention:</strong> {operationalMessage(lead.review_reason)}</Alert>}{children}{unblocking && <UnblockDialog detail={detail} action={action} onClose={() => setUnblocking(false)} />}</>;
 }
 
 function LeadOverview({ detail }: { detail: LeadDetail }) {
@@ -1132,14 +1061,8 @@ function RescheduleDialog({ event, leadId, action, onClose }: { event: RunEvent;
   return <ModalShell className="reschedule-dialog" labelId="reschedule-title" onClose={onClose}><header><div><h2 id="reschedule-title">Reschedule outreach step</h2><p>Choose when this step should run in Pacific Time.</p></div><button className="close-button" type="button" onClick={onClose} aria-label="Close reschedule dialog">×</button></header><form onSubmit={submit}><label className="field-label">Date and time ({CLINIC_TZ_LABEL})<input type="datetime-local" value={value} onChange={(changeEvent) => setValue(changeEvent.target.value)} required /></label>{error && <p className="field-error" role="alert">{error}</p>}<footer><button className="secondary" type="button" onClick={onClose} disabled={saving}>Cancel</button><button className="primary" type="submit" disabled={saving || !value}>{saving ? 'Saving…' : 'Save time'}</button></footer></form></ModalShell>;
 }
 
-// A flagged lead shows why it was flagged: its next step is on hold until staff
-// act, so the reason is what the card has to say.
-function LeadCard({ lead, onOpen, dragging = false, onDragStart, onDragEnd }: { lead: Lead; onOpen:()=>void; dragging?: boolean; onDragStart?: ()=>void; onDragEnd?: ()=>void }) { const meta=statusMeta[lead.stage]; return <button className={`lead-card ${dragging ? 'is-dragging' : ''} ${lead.number_block ? 'is-blocked' : ''}`} type="button" draggable onDragStart={(event) => { setLeadDragData(event, lead.id); onDragStart?.(); }} onDragEnd={onDragEnd} onClick={onOpen}><strong>{lead.full_name}</strong><span className="location"><MapPinIcon />{lead.location ?? 'Not assigned'}</span><span className="card-tags"><StatusBadge stage={lead.stage} paused={lead.cadence_state === 'paused'} />{lead.number_block && <BlockedTag />}</span>{lead.stage==='cadence'&&lead.cadence_state!=='paused'&&<span className="version">{lead.cadence_version_name ?? 'Cadence'} · {lead.cadence_progress ?? 0} of {lead.cadence_total ?? 0}</span>}{lead.stage === 'attention' && lead.review_reason ? <span className="next attention-reason">Reason: {operationalMessage(lead.review_reason)}</span> : <span className="next">{lead.stage === 'closed' || lead.stage === 'booked' ? 'Outcome' : 'Next'}: {lead.next_step ?? 'No planned action'}</span>}<span className="sr-only">{meta.label}</span></button>; }
-function StatusTiles({ counts, loading = false }: { counts: Record<LeadStage,number>; loading?: boolean }) { return <section className="status-tiles" aria-busy={loading}>{(['new','cadence','attention','booked','closed'] as LeadStage[]).map((stage)=><Link className={stage} href={`/leads?stage=${stage}`} key={stage}><StatusGlyph stage={stage} size="large" /><div><small>{stage === 'booked' ? 'Booked leads' : statusMeta[stage].label}</small><strong>{loading ? "—" : counts[stage]}</strong></div></Link>)}</section>; }
-// Blocked leads stay in Closed (nothing for staff to fix), but read as blocked
-// at a glance rather than as one more closed lead.
-function BlockedTag() { return <span className="status-pill blocked"><i aria-hidden="true">⊘</i>Number blocked</span>; }
-function DataTable({ heads, children, className }: { heads:string[]; children:ReactNode; className?:string }) { return <div className={className ? `table-scroll ${className}` : 'table-scroll'}><table><thead><tr>{heads.map((head,index)=><th key={`${head}-${index}`}>{head}</th>)}</tr></thead><tbody>{children}</tbody></table></div>; }
+// Each tile opens the whole stage (all time), the same cases its number counts.
+function StatusTiles({ counts }: { counts: Record<LeadStage,number> }) { return <section className="status-tiles">{(['new','cadence','attention','booked','closed'] as LeadStage[]).map((stage)=><Link className={stage} href={`/leads?status=${stage}&date=all`} key={stage}><StatusGlyph stage={stage} size="large" /><div><small>{stage === 'booked' ? 'Booked leads' : statusMeta[stage].label}</small><strong>{counts[stage]}</strong></div></Link>)}</section>; }
 function OfflineState({ onRetry }: { onRetry: () => void }) { return <><PageTitle title="Dashboard unavailable" subtitle="The latest data could not be loaded." /><Panel><div className="offline-state"><h2>Connection lost</h2><p>Check the service connection, then try again. No changes were made.</p><button className="primary" type="button" onClick={onRetry}>Retry connection</button></div></Panel></>; }
 function Stat({ label,value,trend }: { label:string; value:string; trend?:string }) { return <div className="stat"><small>{label}</small><strong>{value}</strong>{trend&&<span>{trend}</span>}</div>; }
 function Metric({ label,value,width,tone }: { label:string; value:string; width:string; tone?:string }) { return <div className={`metric ${tone??''}`}><div><span>{label}</span><strong>{value}</strong></div><i><b style={{width}} /></i></div>; }
@@ -1168,39 +1091,24 @@ function Toggle({ label, enabled, onChange }: {
   </div>;
 }
 function humanize(value: string) { return displayEnum(value); }
-// A step due on another day must say which day; time alone read as "today".
-function stamp(value: string | null | undefined) { return !value ? '—' : isToday(value) ? time(value) : date(value); }
-function isToday(value: string) { const key = clinicDateKey(value); return key !== '' && key === clinicDateKey(new Date()); }
-function relative(value: string | null | undefined) { return value ? date(value) : 'Not contacted'; }
-
-function exportLeadReport(snapshot: Snapshot) {
-  const rows = [['Lead', 'Status', 'Owner', 'Location', 'Source'], ...snapshot.leads.map((lead) => [lead.full_name, statusMeta[lead.stage].label, lead.owner || 'Unassigned', lead.location ?? '', sourceLabel(lead.source)])];
-  const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"','""')}"`).join(',')).join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'rausch-leads.csv';
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 /** Location filter values: the lead-form names of the active clinics (demo list until the first load). */
 function locationOptions(clinics: Clinic[]) {
   return clinics.length ? clinics.map((clinic) => clinic.label) : demoLocations;
 }
 
+const EMPTY_LEAD_STATS: LeadStats = { total: 0, contacted: 0, created_by_day: [] };
+
 // The location filter value is a lead-form location (Clinic.label); visits carry Clinic.name.
+// Lead numbers come pre-counted per location; the paged pages ask the API with the location.
 function filterSnapshot(snapshot: Snapshot, location: string): Snapshot {
   if (location === 'All Locations') return snapshot;
-  const leads = snapshot.leads.filter((lead) => lead.location === location);
-  const counts = { new: 0, cadence: 0, attention: 0, booked: 0, closed: 0 } satisfies Record<LeadStage, number>;
-  leads.forEach((lead) => { counts[lead.stage] += 1; });
+  const counts = snapshot.counts_by_location[location] ?? emptyStageCounts();
   const clinics = snapshot.clinics.filter((clinic) => clinic.label === location || clinic.name === location);
   const clinicNames = new Set(clinics.map((clinic) => clinic.name));
   return {
     ...snapshot,
-    leads,
     counts,
+    lead_stats: snapshot.lead_stats_by_location[location] ?? EMPTY_LEAD_STATS,
     clinics,
     appointments: snapshot.appointments.filter((appointment) => clinicNames.has(appointment.clinic)),
     system: { ...snapshot.system, review_queue: counts.attention },

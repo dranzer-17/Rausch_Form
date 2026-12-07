@@ -1,39 +1,42 @@
 import "server-only";
-import type { Lead, LeadDetail, LeadStage, Snapshot } from "@/components/dashboard/dashboard-data";
 import {
-  addDays, buildAppointmentContext, bookedMetrics, clinicDay, buildMessages, buildTimeline, callSessionFromInbound, callSessionFromLog, callsOfSameCaller, linkedVisitsById,
-  buildLiveVisitIndex, inboundCancelledIds, isSingleCallerPhone, newestFirst, phoneLast10, pickNextVisit, stageWithVisits,
-  toCalendarAppointments, toClinicians, toClinics, visitCaseResolver,
+  type BoardPage, type CallOutcome, type CallPage, type CallRow, type CardPage, type Lead, type LeadCard, type LeadDetail,
+  type LeadStage, type Snapshot,
+} from "@/components/dashboard/dashboard-data";
+import {
+  addDays, buildAppointmentContext, bookedMetrics, callDuration, callOutcome, clinicDay, clinicTimeToUtc, buildMessages, buildTimeline,
+  callSessionFromInbound, callSessionFromLog, linkedVisitsById, buildLiveVisitIndex, inboundCallOutcome, inboundCancelledIds, isSingleCallerPhone,
+  newestFirst, phoneLast10, pickNextVisit, timeOf, toCalendarAppointments, toClinicians, toClinics, visitCaseResolver,
 } from "@/lib/crm-shape";
 import {
-  getInboundCall, getLead, insertLead, loadCaseAppointments, loadInboundCallsByPhone, loadInboundCallsForAppointments,
-  loadCallTranscripts, loadLeadActivity, loadLeadNotifications,
-  loadReferenceRows, loadSnapshotRows, updateInboundCall, updateLead, APPOINTMENT_WINDOW_DAYS,
-  type AppointmentRow, type CallLogRow, type InboundCallRow, type LeadPatch, type LeadRow, type SmsRow,
+  buildBoardPage, buildCards, buildCardsPage, compareKeys, countByStage, filteredCards, findCard, inboundCallTime, leadFromRow,
+  leadStats, pageSorted, planStageMove, SOURCE_LABEL, type CardRecord, type PageKey,
+} from "@/lib/crm-cards";
+import { CALL_OUTCOMES, type CallFilters } from "@/lib/call-filters";
+import { resolveDateRange, STAGE_LABEL, type LeadFilters } from "@/lib/lead-filters";
+import {
+  applyStageMove, insertLead, loadCallRows, loadCardGroupRows, loadCardRows, loadCaseAppointments, loadInboundCallsForAppointments,
+  loadCallTranscripts, loadLeadActivity, loadLeadNotifications, loadReferenceRows, loadSnapshotRows, loadVisitLinks, APPOINTMENT_WINDOW_DAYS,
+  type AppointmentRow, type CallLogRow, type CardRows, type InboundCallListRow, type LeadPatch, type OutboundCallListRow, type SmsRow,
 } from "@/lib/db";
 import { PREFERRED_LOCATIONS } from "@/lib/inquiry-schema";
 
-// Loads rows (lib/db.ts) and hands them to the pure mappers (lib/crm-shape.ts) to build the
-// dashboard's Snapshot / LeadDetail shapes. Only orchestration and lead-stage rules live here.
+// Loads rows (lib/db.ts) and hands them to the pure mappers (lib/crm-shape.ts, lib/crm-cards.ts)
+// to build the dashboard's Snapshot / board / list / calls / LeadDetail shapes. Only orchestration
+// and the lead write rules live here.
 
 const TZ = "America/Los_Angeles";
 const LOCATIONS: readonly string[] = PREFERRED_LOCATIONS;
 /** Location for a staff-added lead whose form value is not a known clinic. */
 const DEFAULT_LEAD_LOCATION = "Laguna Niguel";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const str = (v: unknown) => (v == null ? "" : String(v));
-const shortId = (id: string) => id.replace(/-/g, "").slice(0, 6).toUpperCase();
+const today = () => clinicDay(new Date());
+/** Start of a clinic day as an ISO instant. */
+const dayStartIso = (day: string) => clinicTimeToUtc(day, "00:00");
 
-// ---- Stages ----
-
-/** queue_status (+ lead_outcome) → dashboard stage */
-function stageFor(queueStatus: string, outcome: string | null): LeadStage {
-  if (queueStatus === "new") return "new";
-  if (queueStatus === "message_sent" || queueStatus === "in_progress") return "cadence";
-  if (queueStatus === "manual_follow_up") return "attention";
-  if (queueStatus === "complete") return outcome === "booked" ? "booked" : "closed";
-  return "attention";
-}
+// ---- Writes ----
 
 /** dashboard stage → fields to write on leads */
 function leadPatchForStage(stage: LeadStage): LeadPatch {
@@ -47,181 +50,227 @@ function leadPatchForStage(stage: LeadStage): LeadPatch {
   }
 }
 
-function inboundStatusForStage(stage: LeadStage): string {
-  return stage === "booked" || stage === "closed" ? "complete" : "manual_follow_up";
+// ---- Cards ----
+
+async function loadAllCards(): Promise<CardRecord[]> {
+  const [rows, visitLinks] = await Promise.all([loadCardRows(), loadVisitLinks()]);
+  return buildCards(rows, buildLiveVisitIndex(visitLinks));
 }
 
-// ---- Row → dashboard shapes ----
-
-const VISIT_CANCELLED = "Visit cancelled";
-
-function nextStep(stage: LeadStage, row: LeadRow): string {
-  if (stage === "new") return "Intro text, then scheduling call";
-  if (stage === "cadence") return Number(row.call_attempts ?? 0) > 0 ? "Follow-up call" : "Scheduling call";
-  if (stage === "attention") return row.callback_requested_at ? "Call back at requested time" : "Staff follow-up";
-  if (stage === "booked") return "Appointment confirmed";
-  return "Outreach complete";
+/** The card holding a website lead id or any inbound call id of its group, with the group's rows. */
+async function loadCardRecord(id: string): Promise<{ record: CardRecord; rows: CardRows } | null> {
+  if (!UUID.test(id)) return null;
+  const [rows, visitLinks] = await Promise.all([loadCardGroupRows(id), loadVisitLinks()]);
+  if (!rows) return null;
+  const record = findCard(buildCards(rows, buildLiveVisitIndex(visitLinks)), id);
+  return record ? { record, rows } : null;
 }
 
-/** `hasLiveVisit`: see stageWithVisits (undefined = the lead has no linked visit rows). */
-function leadFromRow(row: LeadRow, hasLiveVisit?: boolean): Lead {
-  const { stage, visitCancelled } = stageWithVisits(stageFor(str(row.queue_status), row.lead_outcome ?? null), hasLiveVisit);
-  return {
-    id: row.id,
-    display_id: `RPT-${shortId(row.id)}`,
-    full_name: str(row.full_name) || "Unknown",
-    phone: row.phone ?? null,
-    email: row.email ?? null,
-    source: str(row.source_campaign) || "website_form",
-    status: str(row.queue_status),
-    stage,
-    cadence_state: stage === "booked" || stage === "closed" ? "completed" : "active",
-    needs_review: stage === "attention",
-    review_reason: stage === "attention" ? (str(row.callback_notes) || str(row.notes) || "Needs staff follow-up") : null,
-    next_event_id: null,
-    next_step: visitCancelled ? VISIT_CANCELLED : nextStep(stage, row),
-    next_channel: stage === "new" ? "sms" : stage === "cadence" ? "call" : null,
-    next_scheduled_for: row.callback_requested_at ?? null,
-    created_at: str(row.created_at),
-    last_contacted_at: row.last_called_at ?? row.sms_sent_at ?? null,
-    location: row.preferred_location ?? undefined,
-    cadence_progress: Number(row.call_attempts ?? 0),
-    cadence_total: 3,
-    cadence_version_name: "Rausch outreach",
-    owner: "Unassigned",
-    lead_type: (row.service_of_interest ?? undefined) as Lead["lead_type"],
-    is_test: false,
-    number_block: null,
-  };
+export async function buildBoard(filters: LeadFilters, limit: number): Promise<BoardPage> {
+  return buildBoardPage(await loadAllCards(), filters, today(), limit);
 }
 
-function leadFromInbound(row: InboundCallRow, hasLiveVisit?: boolean): Lead {
-  const stored: LeadStage = row.crm_status === "complete" ? (row.appointment_id ? "booked" : "closed") : "attention";
-  const { stage, visitCancelled } = stageWithVisits(stored, hasLiveVisit);
-  const number = str(row.caller_number);
-  return {
-    id: row.id,
-    display_id: `IN-${shortId(row.id)}`,
-    full_name: str(row.caller_name) || (number ? `Inbound ${number}` : "Inbound caller"),
-    phone: number || null,
-    email: null,
-    source: "inbound_call",
-    status: str(row.crm_status),
-    stage,
-    cadence_state: "completed",
-    needs_review: stage === "attention",
-    review_reason: stage === "attention" ? str(row.notes) || "Inbound call needs follow-up" : null,
-    next_event_id: null,
-    next_step: visitCancelled ? VISIT_CANCELLED
-      : stage === "attention" ? "Staff follow-up" : stage === "booked" ? "Appointment confirmed" : "Call handled",
-    next_channel: null,
-    next_scheduled_for: null,
-    created_at: str(row.started_at ?? row.created_at),
-    last_contacted_at: row.ended_at ?? row.started_at ?? null,
-    location: row.location ?? undefined,
-    cadence_progress: 0,
-    cadence_total: 0,
-    owner: "Unassigned",
-    lead_type: (row.route ?? "General inquiry") as Lead["lead_type"],
-    is_test: false,
-    number_block: null,
-  };
+/** Throws CursorError (lib/crm-cards.ts) for a malformed cursor. */
+export async function buildCardPage(filters: LeadFilters, page: { stage: LeadStage | null; cursor: string | null; limit: number }): Promise<CardPage> {
+  return buildCardsPage(await loadAllCards(), filters, today(), page);
 }
 
-// ---- Public API (used by app/api/crm/*) ----
+const CSV_HEADER = ["Lead", "Status", "Source", "Calls", "Owner", "Location", "Last activity"];
+
+/** One CSV cell: quoted, and a leading = + - @ is neutralised so spreadsheets never run it as a formula. */
+function csvCell(value: string | number): string {
+  const text = String(value);
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+const clinicStamp = (iso: string) => new Intl.DateTimeFormat("en-CA", {
+  timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+}).format(new Date(iso)).replace(",", "");
+
+/** The filtered list as CSV (only what the list shows: no phones, emails or transcripts). */
+export async function buildCardsCsv(filters: LeadFilters): Promise<string> {
+  const cards = filteredCards(await loadAllCards(), filters, today());
+  const lines = cards.map((card) => [
+    card.full_name, STAGE_LABEL[card.stage], SOURCE_LABEL[card.kind], card.call_count, card.owner ?? "Unassigned", card.location ?? "",
+    clinicStamp(card.last_activity_at),
+  ].map(csvCell).join(","));
+  return [CSV_HEADER.map(csvCell).join(","), ...lines].join("\r\n") + "\r\n";
+}
+
+export type StageMoveResult = { ok: true; card: LeadCard } | { ok: false; reason: "not_found" | "not_allowed" };
+
+/**
+ * Moves a card (website lead, merged caller or inbound caller) to a stage. The group is rebuilt
+ * from the database first, so the move always writes the rows the card is made of; every write
+ * is in one transaction (lib/crm-cards.ts planStageMove has the rules). Returns the rebuilt card.
+ */
+export async function setCardStage(id: string, stage: LeadStage): Promise<StageMoveResult> {
+  const found = await loadCardRecord(id);
+  if (!found) return { ok: false, reason: "not_found" };
+  const plan = planStageMove(found.record, stage);
+  if (!plan) return { ok: false, reason: "not_allowed" };
+  const written = await applyStageMove({
+    lead: plan.leadId ? { id: plan.leadId, patch: leadPatchForStage(stage) } : null,
+    inbound: plan.inbound,
+  });
+  if (!written) return { ok: false, reason: "not_found" };
+  const after = await loadCardRecord(found.record.card.id);
+  return after ? { ok: true, card: after.record.card } : { ok: false, reason: "not_found" };
+}
+
+// ---- Snapshot (counts and metrics only; the lists are paged) ----
 
 /** The live part of the dashboard snapshot. cadence/templates/providers stay demo (see dashboard-client.ts). */
 export type LiveSnapshot = Omit<Snapshot, "cadence" | "templates" | "providers">;
 
+/** Website lead id + every inbound call id of a card (call logs and texts are keyed by either). */
+const memberIds = (record: CardRecord) => [...(record.lead ? [record.lead.id] : []), ...record.calls.map((call) => call.id)];
+
 export async function buildRealSnapshot(): Promise<LiveSnapshot> {
-  const appointmentsFrom = addDays(clinicDay(new Date()), -APPOINTMENT_WINDOW_DAYS);
-  const rows = await loadSnapshotRows(appointmentsFrom);
-  const live = buildLiveVisitIndex(rows.visitLinks);
-  const leads = [
-    ...rows.leads.map((row) => leadFromRow(row, live.byLead.get(row.id))),
-    ...rows.inboundCalls.map((row) => leadFromInbound(row, row.appointment_id ? live.byAppointment.get(row.appointment_id) : undefined)),
-  ];
-  const counts: Record<LeadStage, number> = { new: 0, cadence: 0, attention: 0, booked: 0, closed: 0 };
-  for (const lead of leads) counts[lead.stage]++;
+  const day = today();
+  const appointmentsFrom = addDays(day, -APPOINTMENT_WINDOW_DAYS);
+  const rows = await loadSnapshotRows(appointmentsFrom, { fromIso: dayStartIso(day), toIso: dayStartIso(addDays(day, 1)) });
+  const records = buildCards(rows, buildLiveVisitIndex(rows.visitLinks));
+  const cards = records.map((record) => record.card);
+  const counts = countByStage(records);
   const appointments = toCalendarAppointments(rows.appointments, buildAppointmentContext(rows));
   const clinics = toClinics(rows.clinics);
   const locations = clinics.length ? clinics.map((clinic) => clinic.label) : LOCATIONS;
   const clinicOfLabel = new Map(clinics.map((clinic) => [clinic.label, clinic.name]));
   const caseOfVisit = visitCaseResolver(rows.visitLinks, rows.inboundCalls);
   const notifications = rows.notifications.map((n) => ({ ...n, case_id: n.lead_id ?? caseOfVisit(n.appointment_id) }));
-  const byLocation = Object.fromEntries(locations.map((location) => {
-    const local = leads.filter((l) => l.location === location);
-    const ids = new Set(local.map((l) => l.id));
+  const perLocation = locations.map((location) => {
+    const local = records.filter((record) => record.card.location === location);
+    const ids = new Set(local.flatMap(memberIds));
     const clinic = clinicOfLabel.get(location) ?? location;
-    return [location, bookedMetrics(
-      local,
+    const metrics = bookedMetrics(
+      local.map((record) => record.card),
       rows.callLogs.filter((c) => ids.has(str(c.lead_id))),
       {
         conversations: rows.smsMessages.filter((m) => ids.has(str(m.lead_id))),
         notifications: notifications.filter((n) => n.case_id !== null && ids.has(n.case_id)),
       },
       appointments.filter((a) => a.clinic === clinic),
-    )];
-  }));
+    );
+    return { location, metrics, counts: countByStage(local), stats: leadStats(local, day) };
+  });
+  const byLocation = <T>(pick: (entry: (typeof perLocation)[number]) => T) => Object.fromEntries(perLocation.map((entry) => [entry.location, pick(entry)]));
   return {
-    counts, leads, appointments, clinics,
+    counts,
+    counts_by_location: byLocation((entry) => entry.counts),
+    lead_stats: leadStats(records, day),
+    lead_stats_by_location: byLocation((entry) => entry.stats),
+    calls_today: rows.callsToday,
+    appointments, clinics,
     appointments_from: appointmentsFrom,
     clinicians: toClinicians(rows.clinicians),
-    metrics: bookedMetrics(leads, rows.callLogs, { conversations: rows.smsMessages, notifications }, appointments),
-    metrics_by_location: byLocation,
+    metrics: bookedMetrics(cards, rows.callLogs, { conversations: rows.smsMessages, notifications }, appointments),
+    metrics_by_location: byLocation((entry) => entry.metrics),
     system: { provider_queue: 0, handoff_queue: counts.attention, unknown_events: 0, review_queue: counts.attention },
     generated_at: new Date().toISOString(),
   };
 }
 
-/**
- * Calls, visits and texts of one case. Inbound-only leads are linked through appointment_id
- * and phone (LW-3); the phone fallback is used only when the phone has one named caller.
- * `linkedInbound` = inbound calls that touched any of the visits (who booked / cancelled them).
- */
-async function loadCaseRows(id: string, leadRow: LeadRow | null, inboundRow: InboundCallRow | null) {
-  let callLogs: CallLogRow[] = [];
-  let smsMessages: SmsRow[] = [];
-  let inboundCalls: InboundCallRow[] = [];
-  let appointments: AppointmentRow[];
-  if (leadRow) {
-    const [activity, rows] = await Promise.all([
-      loadLeadActivity(id),
-      loadCaseAppointments({ leadId: id, appointmentIds: [], phoneLast10: null }),
-    ]);
-    ({ callLogs, smsMessages } = activity);
-    appointments = rows;
-  } else {
-    const phone = phoneLast10(inboundRow!.caller_number);
-    const byPhone = phone ? await loadInboundCallsByPhone(phone) : [];
-    inboundCalls = callsOfSameCaller(inboundRow!, byPhone);
-    appointments = await loadCaseAppointments({
-      leadId: null,
-      appointmentIds: inboundCalls.flatMap((call) => (call.appointment_id ? [call.appointment_id] : [])),
-      phoneLast10: phone && isSingleCallerPhone([inboundRow!, ...byPhone]) ? phone : null,
-    });
-  }
-  const touching = await loadInboundCallsForAppointments(appointments.map((a) => a.id));
-  const linkedInbound = [...inboundCalls, ...touching.filter((call) => !inboundCalls.some((own) => own.id === call.id))];
-  return { callLogs, smsMessages, inboundCalls, appointments, linkedInbound };
+// ---- Calls page ----
+
+type CallEntry = { row: CallRow; key: PageKey };
+
+const callKey = (id: string, at: string | null): PageKey => {
+  const ms = timeOf(at);
+  return { atMs: ms, at: Number.isFinite(ms) ? new Date(ms).toISOString() : null, id };
+};
+
+function inboundCallRow(row: InboundCallListRow, visits: ReturnType<typeof linkedVisitsById>): CallEntry {
+  const at = inboundCallTime(row);
+  return {
+    key: callKey(row.id, at),
+    row: {
+      id: row.id, direction: "inbound", started_at: at, duration_seconds: callDuration(row.duration_seconds, row.started_at, row.ended_at),
+      ...inboundCallOutcome(row, row.appointment_id ? visits.get(row.appointment_id) : null),
+      caller_name: str(row.caller_name).trim() || null, caller_phone: row.caller_number, location: row.location,
+      // Any call id of a group opens the whole caller's case (lib/crm.ts loadCardRecord).
+      case_id: row.id,
+      transcript_href: `/leads/${row.id}/conversations/calls?call=${encodeURIComponent(row.id)}`,
+      has_transcript: row.has_transcript,
+    },
+  };
 }
 
+function outboundCallRow(row: OutboundCallListRow): CallEntry {
+  const at = row.started_at ?? row.called_at ?? row.created_at;
+  return {
+    key: callKey(row.id, at),
+    row: {
+      id: row.id, direction: "outbound", started_at: at, duration_seconds: callDuration(row.duration_seconds, row.started_at, row.ended_at),
+      ...callOutcome({ call_status: row.call_status, outcome: row.outcome, analysed: row.analysed_outcome }),
+      caller_name: row.lead_id ? str(row.full_name).trim() || null : null, caller_phone: row.phone, location: row.location,
+      case_id: row.lead_id,
+      transcript_href: row.lead_id ? `/leads/${row.lead_id}/conversations/calls?call=${encodeURIComponent(row.id)}` : null,
+      has_transcript: row.has_transcript,
+    },
+  };
+}
+
+/** One page of calls, newest first. Throws CursorError (lib/crm-cards.ts) for a malformed cursor. */
+export async function buildCallPage(filters: CallFilters, page: { cursor: string | null; limit: number }): Promise<CallPage> {
+  const range = resolveDateRange(filters, today());
+  const rows = await loadCallRows({
+    direction: filters.direction,
+    fromIso: range.from ? dayStartIso(range.from) : null,
+    toIso: range.to ? dayStartIso(addDays(range.to, 1)) : null,
+    location: filters.location,
+    q: filters.q,
+  });
+  const visits = linkedVisitsById(rows.visits);
+  const all = [...rows.inbound.map((row) => inboundCallRow(row, visits)), ...rows.outbound.map(outboundCallRow)];
+  const outcome_counts = Object.fromEntries(CALL_OUTCOMES.map((o) => [o, 0])) as Record<CallOutcome, number>;
+  for (const entry of all) outcome_counts[entry.row.outcome]++;
+  const matching = all
+    .filter((entry) => !filters.outcome.length || filters.outcome.includes(entry.row.outcome))
+    .sort((a, b) => compareKeys(a.key, b.key));
+  const { items, next_cursor } = pageSorted(matching, (entry) => entry.key, page.cursor, page.limit);
+  return { items: items.map((entry) => entry.row), next_cursor, total: matching.length, outcome_counts };
+}
+
+// ---- Lead detail ----
+
+/**
+ * Calls, visits and texts of one card. A website lead brings its own AI calls and texts plus the
+ * inbound calls merged into its card; an inbound caller brings its group's calls. Visits come from
+ * lead_id and the calls' appointment ids (whole reschedule chains); an inbound-only caller on a
+ * single-caller phone also gets unlinked visits on that phone (LW-3).
+ * `linkedInbound` = the case's calls plus every inbound call that touched one of its visits.
+ */
+async function loadCaseRows(record: CardRecord, groupRows: CardRows) {
+  const leadId = record.lead?.id ?? null;
+  const inboundCalls = record.calls;
+  const appointmentIds = inboundCalls.flatMap((call) => (call.appointment_id ? [call.appointment_id] : []));
+  const phone = leadId ? null : phoneLast10(record.card.phone);
+  const [activity, appointments] = await Promise.all([
+    leadId ? loadLeadActivity(leadId) : Promise.resolve({ callLogs: [] as CallLogRow[], smsMessages: [] as SmsRow[] }),
+    loadCaseAppointments({ leadId, appointmentIds, phoneLast10: phone && isSingleCallerPhone(groupRows.inboundCalls) ? phone : null }),
+  ]);
+  const touching = await loadInboundCallsForAppointments(appointments.map((a: AppointmentRow) => a.id));
+  const own = new Set(inboundCalls.map((call) => call.id));
+  const linkedInbound = [...inboundCalls, ...touching.filter((call) => !own.has(call.id))];
+  return { ...activity, inboundCalls, appointments, linkedInbound };
+}
+
+/** `id` may be the website lead id or any inbound call id of the caller's group. */
 export async function buildRealLeadDetail(id: string): Promise<LeadDetail | null> {
-  const [leadRow, inboundRow] = await Promise.all([getLead(id), getInboundCall(id)]);
-  if (!leadRow && !inboundRow) return null;
-  const [reference, caseRows] = await Promise.all([loadReferenceRows(), loadCaseRows(id, leadRow, inboundRow)]);
-  // Same visit-aware stage as the board: the case rows hold every chain the snapshot index would follow.
-  const live = buildLiveVisitIndex(caseRows.appointments);
-  const lead = leadRow
-    ? leadFromRow(leadRow, live.byLead.get(id))
-    : leadFromInbound(inboundRow!, inboundRow!.appointment_id ? live.byAppointment.get(inboundRow!.appointment_id) : undefined);
+  const found = await loadCardRecord(id);
+  if (!found) return null;
+  const { record } = found;
+  const card = record.card;
+  const [reference, caseRows] = await Promise.all([loadReferenceRows(), loadCaseRows(record, found.rows)]);
   const [notifications, transcripts] = await Promise.all([
-    loadLeadNotifications(leadRow ? id : null, caseRows.appointments.map((a) => a.id)),
+    loadLeadNotifications(record.lead?.id ?? null, caseRows.appointments.map((a) => a.id)),
     loadCallTranscripts(caseRows.callLogs.map((call) => call.id), caseRows.inboundCalls.map((call) => call.id)),
   ]);
 
   const ctx = buildAppointmentContext({
-    ...reference, appointments: caseRows.appointments, leads: leadRow ? [leadRow] : [], inboundCalls: caseRows.linkedInbound, callLogs: caseRows.callLogs,
+    ...reference, appointments: caseRows.appointments, leads: record.lead ? [record.lead] : [], inboundCalls: caseRows.linkedInbound, callLogs: caseRows.callLogs,
   });
   const appointments = newestFirst(toCalendarAppointments(caseRows.appointments, ctx), (a) => a.start_utc);
   const visits = linkedVisitsById(caseRows.appointments);
@@ -234,25 +283,26 @@ export async function buildRealLeadDetail(id: string): Promise<LeadDetail | null
   );
   const messages = buildMessages(caseRows.smsMessages, notifications);
   const timeline = buildTimeline({
-    leadId: id,
-    submitted: leadRow ? { at: lead.created_at, source: lead.source, detail: [lead.lead_type, lead.location].filter(Boolean).join(" · ") || null } : null,
+    leadId: card.id,
+    submitted: record.lead ? { at: card.created_at, source: card.source, detail: [card.lead_type, card.location].filter(Boolean).join(" · ") || null } : null,
     calls, messages, appointments,
     cancelledAt: new Map(caseRows.appointments.flatMap((a) => (a.cancelled_at ? [[a.id, a.cancelled_at] as const] : []))),
     cancelledByInbound: inboundCancelledIds(caseRows.linkedInbound, visits),
   });
 
   return {
-    lead: { ...lead, timezone: TZ, do_not_contact: false, notes: leadRow?.notes ?? inboundRow?.notes ?? null },
+    lead: { ...card, timezone: TZ, do_not_contact: false, notes: record.lead?.notes ?? record.calls[0]?.notes ?? null },
+    caller: record.calls.length ? {
+      kind: card.kind,
+      phone: card.phone,
+      call_count: card.call_count,
+      first_call_at: calls.length ? new Date(Math.min(...calls.map((call) => timeOf(call.started_at)).filter(Number.isFinite))).toISOString() : null,
+      last_call_at: card.last_call_at,
+    } : null,
     events: [], messages, calls, appointments,
     next_visit_id: pickNextVisit(appointments, new Date())?.id ?? null,
     timeline, history: [], cadence_actions: [], cadence_version: null,
   };
-}
-
-/** Moves a website lead or an inbound call to a dashboard stage. False when the id matches neither. */
-export async function setLeadStage(id: string, stage: LeadStage): Promise<boolean> {
-  if (await updateLead(id, leadPatchForStage(stage))) return true;
-  return updateInboundCall(id, { crm_status: inboundStatusForStage(stage), updated_at: new Date().toISOString() });
 }
 
 export async function createLeadFromDashboard(body: Record<string, unknown>): Promise<Lead> {
@@ -268,3 +318,4 @@ export async function createLeadFromDashboard(body: Record<string, unknown>): Pr
   });
   return leadFromRow(row);
 }
+

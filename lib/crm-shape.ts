@@ -22,11 +22,27 @@ const V1_VISIT_MINUTES = 30;
 
 const str = (v: unknown): string => (v == null ? '' : String(v));
 const norm = (v: unknown): string => str(v).trim().toLowerCase();
+/** Caller/lead name as compared for grouping: trimmed, lower case. */
+export const normalizeName = (name: string | null | undefined): string => norm(name);
 
 /** Last 10 digits of a phone number, or null when it has fewer than 10 digits. */
 export function phoneLast10(phone: string | null | undefined): string | null {
   const digits = str(phone).replace(/\D/g, '');
   return digits.length >= 10 ? digits.slice(-10) : null;
+}
+
+const PHONE_LIKE = /^[\d\s()+.-]+$/;
+
+/**
+ * Digits to search phones for, or null when the query is not phone-like or too short (< 3 digits).
+ * A US country code is dropped ('+1 555 010 0100' -> '5550100100') so 10-digit stored numbers match.
+ */
+export function phoneSearchDigits(q: string): string | null {
+  const query = q.trim();
+  if (!PHONE_LIKE.test(query)) return null;
+  const digits = query.replace(/\D/g, '');
+  const local = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  return local.length >= 3 ? local : null;
 }
 
 // ---- Time (clinic wall clock <-> UTC) ----
@@ -235,6 +251,21 @@ export function callsOfSameCaller(self: InboundCallRow, byPhone: InboundCallRow[
   if (isSingleCallerPhone(all)) return all;
   const name = norm(self.caller_name);
   return all.filter((call) => call.id === self.id || norm(call.caller_name) === name);
+}
+
+/**
+ * Splits the inbound calls of ONE phone into callers, with the same rule as
+ * {@link callsOfSameCaller}: one group when the phone has at most one named caller, else one
+ * group per normalized name (blank names together). Input order is kept inside each group.
+ */
+export function callerGroups<T extends Pick<InboundCallRow, 'caller_name'>>(calls: T[]): T[][] {
+  if (isSingleCallerPhone(calls)) return calls.length ? [calls] : [];
+  const byName = new Map<string, T[]>();
+  for (const call of calls) {
+    const name = normalizeName(call.caller_name);
+    byName.set(name, [...(byName.get(name) ?? []), call]);
+  }
+  return [...byName.values()];
 }
 
 /** Ids of visits an inbound call cancelled (see {@link inboundCallOutcome}; `visits` = {@link linkedVisitsById}). */

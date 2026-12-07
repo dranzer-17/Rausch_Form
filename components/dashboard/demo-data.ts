@@ -1,4 +1,4 @@
-import type { CadenceVersion, Snapshot } from './dashboard-data.ts';
+import { emptySnapshot, type CadenceVersion, type Snapshot } from './dashboard-data.ts';
 
 // Local preview store for the pages that have no Rausch backend yet: the cadence
 // studio, SMS templates and the scripted assistant. Leads, calls, texts and
@@ -32,11 +32,11 @@ export function createDemoStore(reference = new Date()): DemoStore {
   const version: CadenceVersion = { id: 1, practice_id: 1, lead_id: null, scope: 'global', version_number: 1, name: 'Perform referral outreach', status: 'active', source_version_id: null, activated_at: at, deleted_at: null, created_at: at, updated_at: at, steps: [
     [0, 'call', 'Initial scheduling call'], [0, 'sms', 'Welcome message'], [1, 'call', 'Follow-up call'], [2, 'sms', 'Appointment reminder'], [4, 'call', 'Scheduling check-in'], [5, 'sms', 'Follow-up message'], [7, 'call', 'Final scheduling call'], [8, 'sms', 'Final follow-up'],
   ].map(([day, channel, description], index) => ({ id: index + 1, step_order: index, day_offset: Number(day), channel: channel as 'call' | 'sms', description: `Day ${day}: ${description}`, is_active: true, sms_body: channel === 'sms' ? 'Hi {{first_name}}, this is the Perform demo team following up on your referral. Let us know a convenient time to connect. Reply STOP to opt out.' : null })) };
-  const store: DemoStore = { version: 1, versions: [version], nextId: 100, snapshot: { counts: { new: 0, cadence: 0, attention: 0, booked: 0, closed: 0 }, leads: [], appointments: [], clinics: [], clinicians: [], cadence: [], templates: [
+  const store: DemoStore = { version: 1, versions: [version], nextId: 100, snapshot: { ...emptySnapshot, system: {}, templates: [
     { id: 1, name: 'Referral welcome', body: 'Hi {{first_name}}, welcome to our Perform demo practice! We received your referral. When is a good time to discuss scheduling?', is_active: true, deletable: true },
     { id: 2, name: 'Appointment follow-up', body: 'Hi {{first_name}}, your demo appointment at {{location}} is confirmed. Please let us know if you need to reschedule.', is_active: true, deletable: true },
     { id: 3, name: 'Friendly check-in', body: 'Hi {{first_name}}, just checking in from the Perform demo team. We are here whenever you are ready to take the next step.', is_active: true, deletable: true },
-  ], providers: [], system: {} } };
+  ] } };
   refreshDemoSnapshot(store);
   return store;
 }
@@ -113,7 +113,9 @@ export async function demoFetch(url: string, options?: RequestInit): Promise<Res
     try {
       const stored = JSON.parse(typeof window === 'undefined' ? 'null' : localStorage.getItem(DEMO_STORAGE_KEY) ?? 'null') as DemoStore | null;
       if (stored?.version === 1 && stored.snapshot && Array.isArray(stored.versions) && Number.isInteger(stored.nextId)) {
-        browserStore = { version: 1, snapshot: { ...stored.snapshot, leads: [], appointments: [], clinics: [], clinicians: [] }, versions: stored.versions, nextId: stored.nextId };
+        // Only the demo templates are kept; anything else an older store held (it once held fictional leads) is dropped.
+        const templates = Array.isArray(stored.snapshot.templates) ? stored.snapshot.templates : [];
+        browserStore = { version: 1, snapshot: { ...emptySnapshot, system: {}, templates }, versions: stored.versions, nextId: stored.nextId };
         refreshDemoSnapshot(browserStore);
       }
     } catch { /* Invalid or unavailable browser storage starts a fresh demo. */ }

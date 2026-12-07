@@ -2,23 +2,32 @@
 
 import { DragEvent, FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import Link, { withBase } from './nav';
-import { Lead } from './dashboard-data';
-import { displayEnum } from './display';
+import type { CardPage, LeadCard, LeadDetail } from './dashboard-data';
 import { dashboardFetch } from './dashboard-client';
 import { PreviewBadge } from './PreviewBadge';
+import { statusMeta } from './ui';
 export const MAX_LEADS = 3;
 const LEAD_MIME = 'application/x-perform-lead';
+const LEAD_NAME_MIME = 'application/x-perform-lead-name';
 const CHATS_KEY = 'perform-assistant-chats';
+const PICKER_LIMIT = 8;
+const PICKER_DEBOUNCE_MS = 250;
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string; error?: boolean };
-export type Chat = { id: string; title: string; leadIds: string[]; messages: ChatMessage[]; updated: number };
+/** leadNames keeps each loaded lead's name in the chat, so no lead list is needed to show it. */
+export type Chat = { id: string; title: string; leadIds: string[]; leadNames: Record<string, string>; messages: ChatMessage[]; updated: number };
+/** A lead loaded into a chat: just what the chips and links need. */
+export type ChatLead = { id: string; full_name: string };
 
-export function setLeadDragData(event: DragEvent, leadId: string) {
+/** Pass the name too when the card has it; without it the chat looks the name up once. */
+export function setLeadDragData(event: DragEvent, leadId: string, fullName?: string) {
   event.dataTransfer.setData(LEAD_MIME, leadId);
+  if (fullName) event.dataTransfer.setData(LEAD_NAME_MIME, fullName);
   event.dataTransfer.effectAllowed = 'copyMove';
 }
-export function leadIdFromDrag(event: DragEvent) {
-  return event.dataTransfer.getData(LEAD_MIME) || null;
+function leadFromDrag(event: DragEvent): { id: string; name: string | null } | null {
+  const id = event.dataTransfer.getData(LEAD_MIME);
+  return id ? { id, name: event.dataTransfer.getData(LEAD_NAME_MIME) || null } : null;
 }
 export function isLeadDrag(event: DragEvent) {
   return Array.from(event.dataTransfer.types).includes(LEAD_MIME);
@@ -29,12 +38,38 @@ export function touch(chat: Chat, patch: Partial<Chat> = {}): Chat {
   return { ...chat, ...patch, updated: Date.now() };
 }
 
-export function newChat(leadIds: string[] = []): Chat {
-  return { id: crypto.randomUUID(), title: 'New chat', leadIds, messages: [], updated: Date.now() };
+export function newChat(): Chat {
+  return { id: crypto.randomUUID(), title: 'New chat', leadIds: [], leadNames: {}, messages: [], updated: Date.now() };
+}
+
+/** Adds a lead to a chat, unless it is already there or the chat is full. */
+export function withLead(chat: Chat, lead: ChatLead): Chat {
+  if (chat.leadIds.includes(lead.id) || chat.leadIds.length >= MAX_LEADS) return chat;
+  return touch(chat, { leadIds: [...chat.leadIds, lead.id], leadNames: { ...chat.leadNames, [lead.id]: lead.full_name } });
+}
+
+/** The lead's name from its record; 'Lead' when it cannot be read. */
+async function fetchLeadName(id: string): Promise<string> {
+  try {
+    const response = await dashboardFetch(`/api/dashboard/leads/${id}`);
+    if (!response.ok) return 'Lead';
+    return ((await response.json()) as LeadDetail).lead.full_name || 'Lead';
+  } catch { return 'Lead'; }
+}
+
+/** The dragged lead with its name: from the drag itself, else looked up. */
+async function draggedLead(event: DragEvent): Promise<ChatLead | null> {
+  const dragged = leadFromDrag(event);
+  if (!dragged) return null;
+  return { id: dragged.id, full_name: dragged.name ?? await fetchLeadName(dragged.id) };
 }
 
 export function loadChats(): Chat[] {
-  try { return JSON.parse(localStorage.getItem(CHATS_KEY) ?? '[]') as Chat[]; } catch { return []; }
+  try {
+    // Chats saved before leadNames existed get an empty map; their chips read 'Lead'.
+    const stored = JSON.parse(localStorage.getItem(CHATS_KEY) ?? '[]') as Array<Omit<Chat, 'leadNames'> & { leadNames?: Record<string, string> }>;
+    return stored.map((chat) => ({ ...chat, leadNames: chat.leadNames ?? {} }));
+  } catch { return []; }
 }
 export function saveChats(chats: Chat[]) {
   try { localStorage.setItem(CHATS_KEY, JSON.stringify(chats.slice(0, 50))); } catch { /* storage unavailable */ }
@@ -127,26 +162,23 @@ function ControlIcon({ name }: { name: 'plus' | 'external' | 'close' | 'stop' | 
   return <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{path}</svg>;
 }
 
-export function AssistantChat({ chat, leads, currentPath, onChange, compact = false, header }: {
-  chat: Chat; leads: Lead[]; currentPath: string; onChange: (chat: Chat) => void; compact?: boolean; header?: ReactNode;
+export function AssistantChat({ chat, currentPath, onChange, compact = false, header }: {
+  chat: Chat; currentPath: string; onChange: (chat: Chat) => void; compact?: boolean; header?: ReactNode;
 }) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
-  const byId = new Map(leads.map((lead) => [lead.id, lead]));
-  const loaded = chat.leadIds.map((id) => byId.get(id) ?? { id, full_name: 'Lead', display_id: id.slice(0, 8).toUpperCase(), stage: 'cadence' } as Lead);
+  const loaded: ChatLead[] = chat.leadIds.map((id) => ({ id, full_name: chat.leadNames[id] ?? 'Lead' }));
 
   useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [chat.messages]);
   useEffect(() => () => abort.current?.abort(), []);
 
-  function addLead(id: string) {
-    if (chat.leadIds.includes(id) || chat.leadIds.length >= MAX_LEADS) return;
-    onChange(touch(chat, { leadIds: [...chat.leadIds, id] }));
-  }
   function removeLead(id: string) {
-    onChange(touch(chat, { leadIds: chat.leadIds.filter((item) => item !== id), messages: [] }));
+    const leadNames = { ...chat.leadNames };
+    delete leadNames[id];
+    onChange(touch(chat, { leadIds: chat.leadIds.filter((item) => item !== id), leadNames, messages: [] }));
   }
 
   async function send(question: string) {
@@ -176,7 +208,11 @@ export function AssistantChat({ chat, leads, currentPath, onChange, compact = fa
 
   function submit(event: FormEvent) { event.preventDefault(); void send(draft); }
   function key(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(draft); } }
-  function drop(event: DragEvent) { event.preventDefault(); setOver(false); const id = leadIdFromDrag(event); if (id) addLead(id); }
+  async function drop(event: DragEvent) {
+    event.preventDefault(); setOver(false);
+    const lead = await draggedLead(event);
+    if (lead) onChange(withLead(chat, lead));
+  }
 
   const prompts = chat.leadIds.length ? LEAD_PROMPTS : APP_PROMPTS;
   const full = chat.leadIds.length >= MAX_LEADS;
@@ -205,7 +241,7 @@ export function AssistantChat({ chat, leads, currentPath, onChange, compact = fa
 }
 
 // Floating button + popover. Drag a lead card over the button and it opens.
-export function AssistantDock({ leads, currentPath, currentLeadId }: { leads: Lead[]; currentPath: string; currentLeadId?: string }) {
+export function AssistantDock({ currentPath, currentLead }: { currentPath: string; currentLead: ChatLead | null }) {
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState(false);
   const [chat, setChat] = useState<Chat>(() => newChat());
@@ -220,13 +256,13 @@ export function AssistantDock({ leads, currentPath, currentLeadId }: { leads: Le
     const onKey = (event: globalThis.KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setOpen((current) => !current); } if (event.key === 'Escape') setOpen(false); };
     document.addEventListener('keydown', onKey); return () => document.removeEventListener('keydown', onKey);
   }, []);
-  function dropOnButton(event: DragEvent) {
+  async function dropOnButton(event: DragEvent) {
     event.preventDefault(); setArmed(false);
-    const id = leadIdFromDrag(event);
-    if (id && !chat.leadIds.includes(id) && chat.leadIds.length < MAX_LEADS) setChat((current) => touch(current, { leadIds: [...current.leadIds, id] }));
     setOpen(true);
+    const lead = await draggedLead(event);
+    if (lead) setChat((current) => withLead(current, lead));
   }
-  function loadCurrent() { if (currentLeadId && !chat.leadIds.includes(currentLeadId) && chat.leadIds.length < MAX_LEADS) setChat((current) => touch(current, { leadIds: [...current.leadIds, currentLeadId] })); }
+  function loadCurrent() { if (currentLead) setChat((current) => withLead(current, currentLead)); }
   function openFullPage() {
     // Hand the popover's chat to the full page so nothing is lost.
     saveChats([{ ...chat, title: chat.messages[0]?.content.slice(0, 60) ?? chat.title }, ...loadChats().filter((item) => item.id !== chat.id)]);
@@ -234,11 +270,11 @@ export function AssistantDock({ leads, currentPath, currentLeadId }: { leads: Le
   }
   return <>
     {open && <div className="assistant-pop" role="dialog" aria-label="Outreach Assistant">
-      <AssistantChat chat={chat} leads={leads} currentPath={currentPath} onChange={setChat} compact header={<div className="assistant-head">
+      <AssistantChat chat={chat} currentPath={currentPath} onChange={setChat} compact header={<div className="assistant-head">
         <button type="button" className="assistant-logo" aria-label="Open the assistant in a new tab" title="Open the assistant in a new tab" onClick={openFullPage}><SparkIcon /></button>
         <div><strong>Outreach Assistant<PreviewBadge /></strong><small>Scripted responses · no AI service connected</small></div>
         <div className="assistant-head-actions">
-          {currentLeadId && !chat.leadIds.includes(currentLeadId) && chat.leadIds.length < MAX_LEADS && <button type="button" onClick={loadCurrent}>Load this lead</button>}
+          {currentLead && !chat.leadIds.includes(currentLead.id) && chat.leadIds.length < MAX_LEADS && <button type="button" onClick={loadCurrent}>Load this lead</button>}
           <button type="button" onClick={() => setChat(newChat())} title="New chat" aria-label="New chat"><ControlIcon name="plus" /></button>
           <button type="button" onClick={openFullPage} title="Open in new tab" aria-label="Open in new tab"><ControlIcon name="external" /></button>
           <button type="button" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant"><ControlIcon name="close" /></button>
@@ -252,11 +288,31 @@ export function AssistantDock({ leads, currentPath, currentLeadId }: { leads: Le
   </>;
 }
 
+/** Picker search: up to PICKER_LIMIT cases matching the text (name, phone, email, id), after a short pause. */
+function useLeadSearch(search: string): LeadCard[] {
+  const query = search.trim();
+  const [found, setFound] = useState<{ query: string; items: LeadCard[] }>({ query: '', items: [] });
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ q: query, date: 'all', limit: String(PICKER_LIMIT) });
+      dashboardFetch(`/api/dashboard/cards?${params.toString()}`, { signal: controller.signal })
+        .then((response) => response.ok ? response.json() as Promise<CardPage> : Promise.reject(new Error(`cards ${response.status}`)))
+        .then((page) => setFound({ query, items: page.items }))
+        .catch(() => { /* aborted or offline: keep the last results */ });
+    }, PICKER_DEBOUNCE_MS);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [query]);
+  return query && found.query === query ? found.items : [];
+}
+
 // Full page: chat history on the left, lead picker, and the same chat body.
-export function AssistantPage({ leads, initialChatId }: { leads: Lead[]; initialChatId: string | null }) {
+export function AssistantPage({ initialChatId }: { initialChatId: string | null }) {
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeId, setActiveId] = useState<string>('');
   const [search, setSearch] = useState('');
+  const matches = useLeadSearch(search);
   useEffect(() => {
     // localStorage exists only in the browser: read it after hydration.
     const stored = loadChats();
@@ -268,7 +324,6 @@ export function AssistantPage({ leads, initialChatId }: { leads: Lead[]; initial
   function update(next: Chat) { setChats((current) => { const list = [next, ...current.filter((chat) => chat.id !== next.id)]; saveChats(list); return list; }); }
   function create() { const chat = newChat(); setChats((current) => { const list = [chat, ...current]; saveChats(list); return list; }); setActiveId(chat.id); }
   function remove(id: string) { setChats((current) => { const remaining = current.filter((chat) => chat.id !== id); const list = remaining.length ? remaining : [newChat()]; saveChats(list); if (id === activeId) setActiveId(list[0].id); return list; }); }
-  const matches = search.trim() ? leads.filter((lead) => lead.full_name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8) : [];
   if (!active) return null;
   return <div className="assistant-page">
     <h1 className="sr-only">Outreach Assistant</h1>
@@ -279,9 +334,9 @@ export function AssistantPage({ leads, initialChatId }: { leads: Lead[]; initial
     <section className="assistant-main">
       <div className="assistant-picker">
         <label className="sr-only" htmlFor="assistant-lead-search">Add a lead to this chat</label><input id="assistant-lead-search" value={search} placeholder={active.leadIds.length >= MAX_LEADS ? `Up to ${MAX_LEADS} leads per chat` : 'Add a lead by name…'} disabled={active.leadIds.length >= MAX_LEADS} onChange={(event) => setSearch(event.target.value)} />
-        {matches.length > 0 && <div className="assistant-picker-results">{matches.map((lead) => <button type="button" key={lead.id} disabled={active.leadIds.includes(lead.id)} onClick={() => { update(touch(active, { leadIds: [...active.leadIds, lead.id] })); setSearch(''); }}><strong>{lead.full_name}</strong><small>{lead.location ?? ''} · {displayEnum(lead.status)}</small></button>)}</div>}
+        {matches.length > 0 && <div className="assistant-picker-results">{matches.map((lead) => <button type="button" key={lead.id} disabled={active.leadIds.includes(lead.id)} onClick={() => { update(withLead(active, lead)); setSearch(''); }}><strong>{lead.full_name}</strong><small>{[lead.location, statusMeta[lead.stage].label].filter(Boolean).join(' · ')}</small></button>)}</div>}
       </div>
-      <AssistantChat chat={active} leads={leads} currentPath="/assistant" onChange={update} header={<div className="assistant-head"><span className="assistant-logo" aria-hidden="true"><SparkIcon /></span><div><strong>Outreach Assistant<PreviewBadge /></strong><small>Scripted responses · no AI service connected</small></div></div>} />
+      <AssistantChat chat={active} currentPath="/assistant" onChange={update} header={<div className="assistant-head"><span className="assistant-logo" aria-hidden="true"><SparkIcon /></span><div><strong>Outreach Assistant<PreviewBadge /></strong><small>Scripted responses · no AI service connected</small></div></div>} />
     </section>
   </div>;
 }
