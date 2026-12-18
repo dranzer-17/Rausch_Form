@@ -1,6 +1,6 @@
 import Link from '../nav';
 import type { CallerKind, CallSession, LeadDetail } from '../dashboard-data';
-import { clinicDateTime } from '../display';
+import { clinicDateTime, leadSource } from '../display';
 import { Empty, Panel } from '../ui';
 import { SourceChip } from '../leads/CallerChips';
 import { formatPhone } from '../page-parts';
@@ -13,6 +13,12 @@ const SOURCE_LABEL: Record<CallerKind, string> = {
   inbound: 'Inbound call',
   both: 'Website form + inbound calls',
 };
+
+/** A lead that came in by text says so (with its calls); otherwise the caller kind, or 'Website form' with no calls. */
+function callerSource(source: string, kind: CallerKind | null): string {
+  if (leadSource(source).label === 'Text message') return kind ? 'Text message + inbound calls' : 'Text message';
+  return kind ? SOURCE_LABEL[kind] : 'Website form';
+}
 
 function hasSavedText(call: CallSession) {
   return Boolean(call.transcript?.length || call.summary?.trim());
@@ -45,7 +51,7 @@ export function CallerCallsTab({ detail }: { detail: LeadDetail }) {
     <Panel title="Caller details">
       <dl className="detail-list caller-details">
         <div><dt>Phone</dt><dd>{phone ?? 'No phone recorded'}</dd></div>
-        <div><dt>Source</dt><dd>{caller ? SOURCE_LABEL[caller.kind] : 'Website form'}</dd></div>
+        <div><dt>Source</dt><dd>{callerSource(String(lead.source ?? ''), caller?.kind ?? null)}</dd></div>
         <div><dt>First call</dt><dd>{clinicDateTime(caller?.first_call_at ?? starts[0])}</dd></div>
         <div><dt>Last call</dt><dd>{clinicDateTime(caller?.last_call_at ?? starts.at(-1))}</dd></div>
         <div><dt>Total calls</dt><dd>{caller?.call_count ?? calls.length}</dd></div>

@@ -1,6 +1,6 @@
 // Pure display helpers for the lead workspace tabs (no React, no DOM), so they
 // can be unit-tested with node:test. Every time is shown in clinic time.
-import type { AppointmentStatus, CalendarAppointment, CallOutcome, CallSession, LeadStage, TimelineCategory, TimelineEntry } from '../dashboard-data.ts';
+import type { AppointmentStatus, CalendarAppointment, CallOutcome, CallSession, LeadMessage, LeadStage, TimelineCategory, TimelineEntry } from '../dashboard-data.ts';
 import { CLINIC_TZ, CLINIC_TZ_LABEL, clinicDateKey } from '../display.ts';
 
 const DAY_MS = 86_400_000;
@@ -199,3 +199,45 @@ export function outreachHeadline({ stage, paused, calledIn }: OutreachState) {
 /** Last line the backend adds to a cut transcript (app/services/call_transcript.py TRUNCATED_MARKER): a note, not speech. */
 export const TRUNCATED_MARKER = '[transcript truncated]';
 export const isTruncatedMarker = (message: { text: string }): boolean => message.text.trim() === TRUNCATED_MARKER;
+
+// ---- Cadence tab text counters ----
+
+export type TextCounts = { sent: number; failed: number; notSent: number; sending: number; received: number; lastContactAt: string | null };
+
+/** Texts by result. Only delivered texts count as sent (failed / skipped / recorded texts never reached them). */
+export function textCounts(messages: Pick<LeadMessage, 'direction' | 'delivery_status' | 'occurred_at'>[]): TextCounts {
+  const counts: TextCounts = { sent: 0, failed: 0, notSent: 0, sending: 0, received: 0, lastContactAt: null };
+  for (const message of messages) {
+    const status = message.delivery_status;
+    if (status === 'received') counts.received++;
+    else if (status === 'failed') counts.failed++;
+    else if (status === 'not_sent') counts.notSent++;
+    else if (status === 'sending') counts.sending++;
+    else counts.sent++;
+    if (status === 'received' || status === 'delivered') counts.lastContactAt = latestTime([counts.lastContactAt, message.occurred_at]);
+  }
+  return counts;
+}
+
+/** '2 sent · 1 failed', '1 failed', 'None sent' ... (+ texts from them). Never '0 sent' next to a failure. */
+export function textsLine(counts: TextCounts): string {
+  const parts = [
+    counts.sent ? `${counts.sent} sent` : '',
+    counts.failed ? `${counts.failed} failed` : '',
+    counts.notSent ? `${counts.notSent} not sent` : '',
+    counts.sending ? `${counts.sending} sending` : '',
+  ].filter(Boolean);
+  const out = parts.length ? parts.join(' · ') : 'None sent';
+  return counts.received ? `${out} · ${counts.received} received` : out;
+}
+
+/** Newest valid ISO time, or null. */
+export function latestTime(values: Array<string | null | undefined>): string | null {
+  let best: string | null = null;
+  let bestMs = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    const ms = value ? Date.parse(value) : Number.NaN;
+    if (Number.isFinite(ms) && ms > bestMs) { best = value as string; bestMs = ms; }
+  }
+  return best;
+}

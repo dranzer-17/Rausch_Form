@@ -31,6 +31,8 @@ export type LeadRow = {
   sms_needs_staff?: unknown;
   /** leads.metadata.placeholder = true: the SMS agent's placeholder lead for a texter with no lead (card reads only). */
   sms_placeholder?: boolean | null;
+  /** leads.metadata.source ('sms_agent' for leads the SMS agent made; card reads only). */
+  sms_source?: string | null;
 };
 
 export type InboundCallRow = {
@@ -102,7 +104,11 @@ export type NotificationSummaryRow = {
 /** An SMS the backend tried to send (booking/reschedule/cancel confirmations, intro texts). */
 export type NotificationRow = NotificationSummaryRow & { id: string; error: string | null; created_at: string | null };
 
-export type SmsSummaryRow = { lead_id: string | null; direction: string | null; role: string | null };
+export type SmsSummaryRow = {
+  lead_id: string | null; direction: string | null; role: string | null;
+  /** sms_conversations.status (migration 011: sent / recorded / failed / received / sending / skipped); null before 011 or on old rows. */
+  status?: string | null;
+};
 /** intent: null = intro text (scheduler), 'elliot' / 'elliot_auto' = SMS agent reply. The new `status` column (migration 011) is NOT read. */
 export type SmsRow = SmsSummaryRow & { id: string; message: string | null; created_at: string | null; intent: string | null };
 
@@ -178,11 +184,19 @@ const SMS_SUMMARY_COLUMNS = ["lead_id", "direction", "role"];
 const SMS_COLUMNS = ["id", "message", "created_at", "intent", ...SMS_SUMMARY_COLUMNS];
 
 /**
- * Two small SMS-agent values from leads.metadata (column exists since migration 005; no migration 011 needed),
- * added to the card reads only: the needs-staff flag object and the placeholder boolean.
+ * sms_conversations.status read through to_jsonb, so the query still works where migration 011 (the status
+ * column) is not applied: the value is then null. Needs the table aliased as `s`.
+ */
+function smsStatus(db: Sql): Fragment {
+  return db`to_jsonb(s)->>'status' as status`;
+}
+
+/**
+ * Three small SMS-agent values from leads.metadata (column exists since migration 005; no migration 011 needed),
+ * added to the card reads only: the needs-staff flag object, the placeholder boolean and metadata.source.
  */
 function leadSmsFlags(db: Sql): Fragment {
-  return db`metadata->'sms_needs_staff' as sms_needs_staff, (metadata->>'placeholder') = 'true' as sms_placeholder`;
+  return db`metadata->'sms_needs_staff' as sms_needs_staff, (metadata->>'placeholder') = 'true' as sms_placeholder, metadata->>'source' as sms_source`;
 }
 
 /** Snapshot call/SMS metrics cover this many recent days, so the tables are never read in full. */
@@ -322,7 +336,7 @@ export async function loadSnapshotRows(appointmentsFrom: string, today: { fromIs
       order by appointment_date, appointment_time, id`),
     loadVisitLinks(),
     readAll<CallLogSummaryRow>("call_logs", db`select ${db(CALL_SUMMARY_COLUMNS)} from call_logs where created_at >= ${since} order by id`),
-    readAll<SmsSummaryRow>("sms_conversations", db`select ${db(SMS_SUMMARY_COLUMNS)} from sms_conversations where created_at >= ${since} order by id`),
+    readAll<SmsSummaryRow>("sms_conversations", db`select ${db(SMS_SUMMARY_COLUMNS)}, ${smsStatus(db)} from sms_conversations s where created_at >= ${since} order by id`),
     readAll<NotificationSummaryRow>("notification_log", db`select lead_id, appointment_id, notification_type, channel, status
       from notification_log where channel = 'sms' and created_at >= ${since} order by id`),
     readOne<{ n: number }>("calls_today", db`select
@@ -398,7 +412,7 @@ export async function loadLeadActivity(leadId: string): Promise<{ callLogs: Call
   const db = sql();
   const [callLogs, smsMessages, smsFlags] = await Promise.all([
     readAll<CallLogRow>("call_logs", db`select ${db(CALL_COLUMNS)} from call_logs where lead_id = ${leadId} order by created_at, id`),
-    readAll<SmsRow>("sms_conversations", db`select ${db(SMS_COLUMNS)} from sms_conversations where lead_id = ${leadId} order by created_at, id`),
+    readAll<SmsRow>("sms_conversations", db`select ${db(SMS_COLUMNS)}, ${smsStatus(db)} from sms_conversations s where lead_id = ${leadId} order by created_at, id`),
     loadLeadSmsFlags(leadId),
   ]);
   return { callLogs, smsMessages, ...smsFlags };

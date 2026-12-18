@@ -182,8 +182,12 @@ export type LeadMessage = {
   body: string | null;
   /** Plain name of the text, e.g. 'Intro text', 'Booking confirmation'. */
   label: string;
-  delivery_status: 'received' | 'delivered' | 'failed';
-  /** Plain-language reason when delivery_status is 'failed'. Never contains a phone number. */
+  /**
+   * received = inbound; delivered = sent without error; failed = Twilio rejected it; not_sent = never handed to
+   * Twilio (opted-out number, or record mode); sending = handed over, result not stored yet.
+   */
+  delivery_status: 'received' | 'delivered' | 'failed' | 'not_sent' | 'sending';
+  /** Plain-language reason when delivery_status is 'failed' or 'not_sent'. Never contains a phone number. */
   failure_reason: string | null;
 };
 

@@ -419,7 +419,7 @@ export function isBookedVisit(appointment: Pick<CalendarAppointment, 'status'>):
 
 type MetricLead = { stage: string; needs_review: boolean };
 type MetricCall = { call_status: string | null; outcome: string | null; duration_seconds: number | null };
-type MetricText = { direction: string | null; role: string | null };
+type MetricText = { direction: string | null; role: string | null; status?: string | null };
 type MetricNotification = Pick<NotificationRow, 'channel' | 'notification_type' | 'status'>;
 /** Texts for the SMS metrics: stored conversation texts plus the backend's send log. */
 export type MetricTexts = { conversations: MetricText[]; notifications: MetricNotification[] };
@@ -431,9 +431,17 @@ export type MetricTexts = { conversations: MetricText[]; notifications: MetricNo
  * without error, 'failed' / 'undelivered' = failed, anything else (queued) = pending.
  */
 export function textDeliveryCounts(texts: MetricTexts): { sent: number; delivered: number; failed: number; pending: number } {
-  let delivered = texts.conversations.filter((m) => m.direction === 'outbound' || m.role === 'assistant').length;
+  let delivered = 0;
   let failed = 0;
   let pending = 0;
+  // Stored texts carry their own status (migration 011): a failed one is failed, a skipped / recorded one was never
+  // handed to Twilio and is not counted; no status (older rows) = sent.
+  for (const m of texts.conversations) {
+    const delivery = storedTextDelivery(m);
+    if (delivery === 'delivered') delivered++;
+    else if (delivery === 'failed') failed++;
+    else if (delivery === 'sending') pending++;
+  }
   for (const n of texts.notifications.filter(isShownLogText)) {
     const delivery = textDelivery(n.status);
     if (delivery === 'failed') failed++;
@@ -689,13 +697,32 @@ export function smsNeedsStaff(raw: unknown): SmsNeedsStaff | null {
   return { reason: reason || 'Needs a staff follow-up', at, best_time: bestTime };
 }
 
+/** Why a stored text that went nowhere was not sent (status 'skipped' / 'recorded'). */
+const NOT_SENT_REASON: Record<string, string> = {
+  skipped: 'Not sent: this number opted out of texts',
+  recorded: 'Not sent: texts were only recorded (test mode)',
+};
+
+/**
+ * Delivery of a stored text from sms_conversations.status (migration 011). Inbound = received. Outbound: failed,
+ * skipped / recorded (never handed to Twilio) = not_sent, sending; 'sent', null or a missing column = delivered.
+ */
+export function storedTextDelivery(m: { direction: string | null; role: string | null; status?: string | null }): LeadMessage['delivery_status'] {
+  if (m.direction === 'inbound' || m.role === 'user') return 'received';
+  const status = norm(m.status);
+  if (status === 'failed') return 'failed';
+  if (Object.hasOwn(NOT_SENT_REASON, status)) return 'not_sent';
+  if (status === 'sending') return 'sending';
+  return 'delivered';
+}
+
 export function buildMessages(texts: SmsRow[], notifications: NotificationRow[]): LeadMessage[] {
   const fromTexts = texts.map((m): LeadMessage => {
-    const inbound = m.direction === 'inbound' || m.role === 'user';
+    const delivery = storedTextDelivery(m);
     return {
-      id: m.id, direction: inbound ? 'inbound' : 'outbound', occurred_at: str(m.created_at),
-      body: str(m.message) || null, label: storedTextLabel(m),
-      delivery_status: inbound ? 'received' : 'delivered', failure_reason: null,
+      id: m.id, direction: delivery === 'received' ? 'inbound' : 'outbound', occurred_at: str(m.created_at),
+      body: str(m.message) || null, label: storedTextLabel(m), delivery_status: delivery,
+      failure_reason: delivery === 'failed' ? 'The text could not be sent' : delivery === 'not_sent' ? NOT_SENT_REASON[norm(m.status)] : null,
     };
   });
   const fromLog = notifications
@@ -738,10 +765,11 @@ function visitDetail(a: CalendarAppointment): string {
   return [a.visit_label, visitWhen(a), a.clinician_name ?? 'Unassigned', a.clinic].join(' · ');
 }
 
-/** 'Website form' / 'Added by staff' / 'Inbound call' from leads.source_campaign. */
+/** 'Website form' / 'Added by staff' / 'Inbound call' / 'Text message' from leads.source_campaign. */
 export function submittedBy(source: string): string {
   if (/^dashboard/i.test(source)) return 'Added by staff';
   if (source === 'inbound_call') return 'Inbound call';
+  if (source === 'sms_inbound') return 'Text message';
   return 'Website form';
 }
 
@@ -769,12 +797,14 @@ export function buildTimeline(input: TimelineInput): TimelineEntry[] {
   }
   for (const message of input.messages) {
     const failed = message.delivery_status === 'failed';
+    const notSent = message.delivery_status === 'not_sent';
     const inbound = message.direction === 'inbound';
+    const result = failed ? 'failed' : notSent ? 'not sent' : message.delivery_status === 'sending' ? 'sending' : 'sent';
     entries.push({
       id: `text-${message.id}`, category: 'texts', occurred_at: message.occurred_at,
-      title: inbound ? 'Text received' : `${message.label} ${failed ? 'failed' : 'sent'}`,
-      detail: failed ? message.failure_reason : message.body, actor: inbound ? 'Patient' : 'Automated text',
-      tone: failed ? 'danger' : 'default',
+      title: inbound ? 'Text received' : `${message.label} ${result}`,
+      detail: failed || notSent ? message.failure_reason : message.body, actor: inbound ? 'Patient' : 'Automated text',
+      tone: failed ? 'danger' : notSent ? 'warning' : 'default',
       link: { label: 'View texts', href: `/leads/${input.leadId}/conversations/sms` },
     });
   }

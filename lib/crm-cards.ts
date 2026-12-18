@@ -42,6 +42,27 @@ function nextStep(stage: LeadStage, row: LeadRow): string {
   return 'Outreach complete';
 }
 
+/** leads.source_campaign of leads the SMS agent made (save_contact / placeholder). */
+export const TEXT_SOURCE = 'sms_inbound';
+
+/** True for a lead that came in by text: source_campaign 'sms_inbound' or metadata.source 'sms_agent'. */
+export function isTextLead(row: Pick<LeadRow, 'source_campaign' | 'sms_source'> | null): boolean {
+  if (!row) return false;
+  return str(row.source_campaign).trim().toLowerCase() === TEXT_SOURCE || str(row.sms_source).trim().toLowerCase() === 'sms_agent';
+}
+
+/**
+ * The SMS agent's needs-staff reason as a staff-facing sentence ("Text: Reply failed to send - text or call them"),
+ * or null when the lead is not flagged. Starts with a capital and is long enough that operationalMessage shows it as-is.
+ */
+export function smsStaffReason(row: Pick<LeadRow, 'sms_needs_staff'> | null): string | null {
+  const flag = row ? smsNeedsStaff(row.sms_needs_staff) : null;
+  if (!flag) return null;
+  const reason = flag.reason.replace(/\s+/g, ' ').trim();
+  const text = `Text: ${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
+  return text.length > 300 ? `${text.slice(0, 299)}…` : text;
+}
+
 /** `hasLiveVisit`: see stageWithVisits (undefined = the lead has no linked visit rows). */
 export function leadFromRow(row: LeadRow, hasLiveVisit?: boolean): Lead {
   const { stage, visitCancelled } = stageWithVisits(stageFor(str(row.queue_status), row.lead_outcome ?? null), hasLiveVisit);
@@ -51,12 +72,13 @@ export function leadFromRow(row: LeadRow, hasLiveVisit?: boolean): Lead {
     full_name: str(row.full_name) || 'Unknown',
     phone: row.phone ?? null,
     email: row.email ?? null,
-    source: str(row.source_campaign) || 'website_form',
+    source: isTextLead(row) ? TEXT_SOURCE : str(row.source_campaign) || 'website_form',
     status: str(row.queue_status),
     stage,
     cadence_state: stage === 'booked' || stage === 'closed' ? 'completed' : 'active',
     needs_review: stage === 'attention',
-    review_reason: stage === 'attention' ? (str(row.callback_notes) || str(row.notes) || 'Needs staff follow-up') : null,
+    // The SMS agent's own reason first: the placeholder's notes only say "front desk follow-up needed".
+    review_reason: stage === 'attention' ? (smsStaffReason(row) || str(row.callback_notes) || str(row.notes) || 'Needs staff follow-up') : null,
     next_event_id: null,
     next_step: visitCancelled ? VISIT_CANCELLED : nextStep(stage, row),
     next_channel: stage === 'new' ? 'sms' : stage === 'cadence' ? 'call' : null,
@@ -238,7 +260,10 @@ export function allowedStages(kind: CallerKind, inboundLiveVisit: boolean): Lead
 
 function makeRecord(lead: LeadRow | null, calls: InboundCallRow[], stats: CallStatsRow | undefined, live: LiveVisitIndex): CardRecord {
   const sorted = [...calls].sort(newestCallFirst);
-  const kind: CallerKind = lead ? (sorted.length ? 'both' : 'outbound') : 'inbound';
+  // `structure` drives stage moves (a texted-in lead is still a lead with a cadence); `kind` is the source shown
+  // and filtered on: a lead that came in by text is Inbound, never Outbound / website.
+  const structure: CallerKind = lead ? (sorted.length ? 'both' : 'outbound') : 'inbound';
+  const kind: CallerKind = isTextLead(lead) ? 'inbound' : structure;
   const built = lead ? mergedCard(lead, sorted, live) : inboundOnlyCard(sorted, live);
   const callTimes = sorted.map(inboundCallTime);
   const lastCallAt = latest([stats?.last_call_at, ...callTimes]);
@@ -254,7 +279,7 @@ function makeRecord(lead: LeadRow | null, calls: InboundCallRow[], stats: CallSt
     last_activity_at: lastActivity,
     first_seen_at: firstSeen,
     // A lead whose visits were all cancelled shows as Closed; Booked would only bounce back, so it is not offered.
-    allowed_stages: allowedStages(kind, built.inboundLiveVisit).filter((stage) => !(stage === 'booked' && built.lead.next_step === VISIT_CANCELLED)),
+    allowed_stages: allowedStages(structure, built.inboundLiveVisit).filter((stage) => !(stage === 'booked' && built.lead.next_step === VISIT_CANCELLED)),
     sms_needs_staff: leadNeedsStaff(lead),
     unknown_texter: isUnknownTexter(lead),
   };

@@ -24,14 +24,18 @@ type Loaded = { key: string; page: CardPage } | { key: string; error: true };
  * Any other website lead goes back to its cadence.
  */
 export function resolveStage(card: Pick<LeadCard, 'kind' | 'allowed_stages' | 'lead_stage'>): LeadStage {
-  if (card.kind === 'inbound') return card.allowed_stages.includes('closed') ? 'closed' : 'booked';
+  // A lead that came in by text shows as Inbound but is still a lead (lead_stage set): it goes back to its cadence.
+  if (isInboundOnly(card)) return card.allowed_stages.includes('closed') ? 'closed' : 'booked';
   return card.lead_stage === 'booked' || card.lead_stage === 'closed' ? card.lead_stage : 'cadence';
 }
+
+/** An inbound caller with no lead behind the card (lead_stage is null only then). */
+const isInboundOnly = (card: Pick<LeadCard, 'kind' | 'lead_stage'>) => card.kind === 'inbound' && card.lead_stage == null;
 
 function resolveNotice(card: LeadCard): string {
   const stage = resolveStage(card);
   const target = statusMeta[stage].label;
-  if (card.kind === 'inbound') return `Resolving marks this caller as handled and moves the case to ${target}.`;
+  if (isInboundOnly(card)) return `Resolving marks this caller as handled and moves the case to ${target}.`;
   if (stage !== 'cadence') return `This lead is already ${target}. Resolving marks its open calls as handled and keeps it ${target}; no new outreach starts.`;
   return 'Unconfirmed results require staff review before another attempt. Resolving returns the lead to its cadence.';
 }

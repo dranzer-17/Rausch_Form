@@ -53,12 +53,14 @@ export function displayEnum(value: unknown) {
 }
 
 /** Where a lead came from, in staff words. The raw campaign is kept only as a secondary detail. */
-export type LeadSource = { label: 'Inbound call' | 'Website form' | 'Added by staff'; campaign: string | null; referredBy: string | null };
+export type LeadSource = { label: 'Inbound call' | 'Text message' | 'Website form' | 'Added by staff'; campaign: string | null; referredBy: string | null };
 
 export function leadSource(value: unknown): LeadSource {
   const raw = String(value ?? '').trim();
   const normalized = key(raw);
   if (normalized === 'inbound_call') return { label: 'Inbound call', campaign: null, referredBy: null };
+  // Leads the SMS agent made (texted in): leads.source_campaign 'sms_inbound' (lib/crm-cards TEXT_SOURCE).
+  if (normalized === 'sms_inbound') return { label: 'Text message', campaign: null, referredBy: null };
   if (!raw || normalized === 'website_form') return { label: 'Website form', campaign: null, referredBy: null };
   // Dashboard adds write "Dashboard" or "Dashboard · <referred by>".
   const staff = /^dashboard(?:\s*·\s*(.+))?$/i.exec(raw);
@@ -140,7 +142,9 @@ const UNCERTAIN_RESULT = /ambiguous|unknown|not reported|not recorded|requires? 
 export function operationalMessage(value: unknown, context: OperationalContext = 'review') {
   // Live Rausch notes are written as plain sentences by the voice agent / staff — show them as-is.
   const raw = String(value ?? '').trim();
-  if (/^[A-Z]/.test(raw) && /\s/.test(raw) && raw.length > 24) return raw.length > 220 ? raw.slice(0, 217) + '…' : raw;
+  // The SMS agent's needs-staff reason (lib/crm-cards smsStaffReason, "Text: ...") is always shown as written.
+  const smsReason = /^Text: \S/.test(raw);
+  if (smsReason || (/^[A-Z]/.test(raw) && /\s/.test(raw) && raw.length > 24)) return raw.length > 220 ? raw.slice(0, 217) + '…' : raw;
   const text = String(value ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
   if (!text) return OPERATIONAL_DEFAULTS[context];
   if (/moved to review from the board/.test(text)) return 'Moved to staff review.';

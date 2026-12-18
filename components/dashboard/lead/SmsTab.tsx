@@ -13,13 +13,15 @@ function MessageBody({ body }: { body: string }) {
 
 function deliveryLine(message: LeadMessage) {
   if (message.delivery_status === 'failed') return <span className="message-status failed">Failed{message.failure_reason ? `: ${message.failure_reason}` : ''}</span>;
+  if (message.delivery_status === 'not_sent') return <span className="message-status failed">{message.failure_reason ?? 'Not sent'}</span>;
+  if (message.delivery_status === 'sending') return <span className="message-status">Sending…</span>;
   if (message.delivery_status === 'delivered') return <span className="message-status">Sent</span>;
   return null;
 }
 
 function Message({ message, patient }: { message: LeadMessage; patient: string }) {
   const sender = message.direction === 'outbound' ? 'Practice Team' : patient;
-  return <div className={`message ${message.direction}${message.delivery_status === 'failed' ? ' failed' : ''}`}>
+  return <div className={`message ${message.direction}${message.delivery_status === 'failed' || message.delivery_status === 'not_sent' ? ' failed' : ''}`}>
     <small>{sender} · {message.label} · {clinicDateTime(message.occurred_at)}</small>
     {message.body ? <MessageBody body={message.body} /> : <p className="message-body message-placeholder">{message.label} (text not stored)</p>}
     {deliveryLine(message)}

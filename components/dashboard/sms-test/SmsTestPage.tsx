@@ -15,6 +15,9 @@ import {
 } from './sms-test-data';
 import './sms-test.css';
 
+/** Shown at the top of the page and on the chat header: the test chat never texts, saves or books anything. */
+const PRACTICE_MODE = 'Practice mode: nothing is sent, saved or booked.';
+
 function uid(): string {
   try { if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID(); } catch { /* not a secure context */ }
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -171,7 +174,7 @@ export function SmsTestPage() {
   }
 
   if (!loaded || !chat) {
-    return <><PageTitle title="SMS agent test" subtitle="Text Elliot as a made-up patient. Nothing is texted or saved." /><Panel><p className="muted">Loading test chats…</p></Panel></>;
+    return <><PageTitle title="SMS agent test" subtitle={PRACTICE_MODE} /><Panel><p className="muted">Loading test chats…</p></Panel></>;
   }
 
   const problems = setupProblems(chat.setup);
@@ -180,8 +183,9 @@ export function SmsTestPage() {
   const isBusy = busyId === chat.id;
 
   return <>
-    <PageTitle title="SMS agent test" subtitle="Text Elliot as a made-up patient. Sandbox: nothing is texted, nothing is saved."
+    <PageTitle title="SMS agent test" subtitle="Text Elliot as a made-up patient."
       tools={<button className="primary" type="button" onClick={addChat} disabled={busy}>New chat</button>} />
+    <Alert tone="warning"><strong className="smst-practice">{PRACTICE_MODE}</strong> Texts here never reach a phone, and nothing shows up in the Lead Pipeline. To test the real flow, text the clinic number from a phone.</Alert>
     <Alert>Same Elliot as the real texts (same prompt, rules and tools). Offered times are real. Bookings, cancels, notes and staff hand-offs are pretend and listed under <strong>What Elliot would do</strong>. Chats are kept only in this browser.</Alert>
     <div className="smst-layout">
       <aside className="panel smst-chats" aria-label="Test chats">
@@ -209,7 +213,7 @@ export function SmsTestPage() {
           : <SetupForm setup={chat.setup} problems={problems} now={clockNow} onChange={(setup) => update(chat.id, (item) => updateSetup(item, setup, nowMs()))} />}
 
         <div className="smst-phone" aria-live="polite">
-          <div className="smst-phone-head"><span className="smst-avatar" aria-hidden="true">E</span><div><strong>Elliot</strong><small>Rausch PT · test sandbox · {clockNow ? liveClockLabel(chat.setup, clockNow) : clockLabel(chat.setup)}</small></div></div>
+          <div className="smst-phone-head"><span className="smst-avatar" aria-hidden="true">E</span><div><strong>Elliot</strong><small className="smst-practice-tag">{PRACTICE_MODE}</small><small>Rausch PT · {clockNow ? liveClockLabel(chat.setup, clockNow) : clockLabel(chat.setup)}</small></div></div>
           <div className="smst-thread">
             {chat.messages.length === 0 && <p className="smst-empty">Set up who is texting above, then send the first text as the patient.</p>}
             {chat.messages.map((message) => <div key={message.id} className={`smst-bubble ${message.role}${message.jump ? ' smst-jump' : ''}`}>
