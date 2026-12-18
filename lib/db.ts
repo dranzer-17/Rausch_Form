@@ -129,8 +129,14 @@ export type NewLead = {
 /** Outbound AI calls per website lead (call_logs GROUP BY lead_id). */
 export type CallStatsRow = { lead_id: string; call_count: number; last_call_at: string | null };
 
-/** What the board cards are built from (lib/crm-cards.ts). No transcripts. */
-export type CardRows = { leads: LeadRow[]; inboundCalls: InboundCallRow[]; callStats: CallStatsRow[] };
+/**
+ * Per-lead two-way text contact (sms_conversations GROUP BY lead_id): newest text FROM them and newest text
+ * of ours that went out (failed / skipped / recorded / sending texts never reached them, so they do not count).
+ */
+export type SmsContactRow = { lead_id: string; last_received_at: string | null; last_delivered_at: string | null };
+
+/** What the board cards are built from (lib/crm-cards.ts). No transcripts. smsContacts: only the full board read. */
+export type CardRows = { leads: LeadRow[]; inboundCalls: InboundCallRow[]; callStats: CallStatsRow[]; smsContacts?: SmsContactRow[] };
 
 /** Everything one dashboard refresh needs, loaded in one call. Leads are only counted, never shipped whole. */
 export type SnapshotRows = ReferenceRows & CardRows & {
@@ -276,14 +282,33 @@ export async function loadReferenceRows(): Promise<ReferenceRows> {
 /** Narrow lead / inbound rows and per-lead call stats for the board cards (about 1k rows; no transcripts). */
 export async function loadCardRows(): Promise<CardRows> {
   const db = sql();
-  const [leads, inboundCalls, callStats] = await Promise.all([
+  const [leads, inboundCalls, callStats, smsContacts] = await Promise.all([
     readAll<LeadRow>("leads", db`select ${db(LEAD_COLUMNS)}, ${leadSmsFlags(db)} from leads order by created_at desc, id`),
     readAll<InboundCallRow>("inbound_calls", db`select ${db(INBOUND_COLUMNS)} from inbound_calls order by created_at desc, id`),
     readAll<CallStatsRow>("call_logs", db`select lead_id, count(*)::int as call_count,
         max(coalesce(started_at, called_at, created_at)) as last_call_at
       from call_logs where lead_id is not null group by lead_id order by lead_id`),
+    loadSmsContacts(db),
   ]);
-  return { leads, inboundCalls, callStats };
+  return { leads, inboundCalls, callStats, smsContacts };
+}
+
+/**
+ * Two-way text contact per lead, same rules as crm-shape storedTextDelivery: inbound / role 'user' = received;
+ * any other row counts as delivered unless its status (migration 011, read via to_jsonb) is failed / skipped /
+ * recorded / sending. Read failures give [] (the 'contacted' count then falls back to calls only).
+ */
+async function loadSmsContacts(db: Sql): Promise<SmsContactRow[]> {
+  const received = db`(coalesce(direction, '') = 'inbound' or coalesce(role, '') = 'user')`;
+  try {
+    return await readAll<SmsContactRow>("sms_conversations", db`select lead_id,
+        max(created_at) filter (where ${received}) as last_received_at,
+        max(created_at) filter (where not ${received}
+          and lower(coalesce(to_jsonb(s)->>'status', '')) not in ('failed', 'skipped', 'recorded', 'sending')) as last_delivered_at
+      from sms_conversations s where lead_id is not null group by lead_id order by lead_id`);
+  } catch {
+    return [];
+  }
 }
 
 /**

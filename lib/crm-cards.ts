@@ -16,7 +16,7 @@
 import { emptyStageCounts, LEAD_STAGES, type BoardPage, type CallerKind, type CardPage, type Lead, type LeadCard, type LeadStage, type LeadStats, type StageColumn } from '../components/dashboard/dashboard-data.ts';
 import { addDays, callerGroups, clinicDay, clinicTimeToUtc, isSingleCallerPhone, normalizeName, phoneLast10, phoneSearchDigits, smsNeedsStaff, stageWithVisits, timeOf, type LiveVisitIndex } from './crm-shape.ts';
 import { resolveDateRange, smartRecentFrom, SMART_LIMITED_STAGES, type LeadFilters } from './lead-filters.ts';
-import type { CallStatsRow, CardRows, InboundCallRow, LeadRow } from './db.ts';
+import type { CallStatsRow, CardRows, InboundCallRow, LeadRow, SmsContactRow } from './db.ts';
 
 
 const str = (v: unknown) => (v == null ? '' : String(v));
@@ -37,7 +37,7 @@ export function stageFor(queueStatus: string, outcome: string | null): LeadStage
 function nextStep(stage: LeadStage, row: LeadRow): string {
   if (stage === 'new') return 'Intro text, then scheduling call';
   if (stage === 'cadence') return Number(row.call_attempts ?? 0) > 0 ? 'Follow-up call' : 'Scheduling call';
-  if (stage === 'attention') return row.callback_requested_at ? 'Call back at requested time' : 'Staff follow-up';
+  if (stage === 'attention') return row.callback_requested_at ? 'Call back at requested time' : smsNextStep(row) ?? 'Staff follow-up';
   if (stage === 'booked') return 'Appointment confirmed';
   return 'Outreach complete';
 }
@@ -61,6 +61,45 @@ export function smsStaffReason(row: Pick<LeadRow, 'sms_needs_staff'> | null): st
   const reason = flag.reason.replace(/\s+/g, ' ').trim();
   const text = `Text: ${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
   return text.length > 300 ? `${text.slice(0, 299)}…` : text;
+}
+
+/** Longest Next-step text built from a needs-staff reason (tables / cards stay one line). */
+export const SMS_NEXT_STEP_MAX = 48;
+
+/** First clause of a reason: up to the first ", " / "; " / " - " outside brackets ("too many texts (3 in 2 min), AI paused"). */
+function firstClause(text: string): string {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth--;
+    else if (depth === 0 && (ch === ',' || ch === ';') && text[i + 1] === ' ' && i > 0) return text.slice(0, i);
+    else if (depth === 0 && text.startsWith(' - ', i) && i > 0) return text.slice(0, i);
+  }
+  return text;
+}
+
+/** Cut at a word boundary to at most `max` chars, ending in '…' when cut. */
+function cutWords(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const room = text.slice(0, max - 1);
+  const space = room.lastIndexOf(' ');
+  return `${(space > max / 2 ? room.slice(0, space) : room).replace(/[\s,;:.-]+$/, '')}…`;
+}
+
+/**
+ * Short Next step for a lead the SMS agent flagged ("Text: A reply failed to send"), or null when not flagged.
+ * First reason only (merged reasons keep an emergency first), its first clause, "auto:" dropped, cut to
+ * SMS_NEXT_STEP_MAX chars on a word; "(+1 more)" when other reasons were merged in. Full text: review_reason.
+ */
+export function smsNextStep(row: Pick<LeadRow, 'sms_needs_staff'> | null): string | null {
+  const flag = row ? smsNeedsStaff(row.sms_needs_staff) : null;
+  if (!flag) return null;
+  const parts = flag.reason.split(' | ').map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const first = firstClause((parts[0] ?? '').replace(/^auto:\s*/i, '')).trim() || 'Needs a staff follow-up';
+  const more = parts.length > 1 ? ` (+${parts.length - 1} more)` : '';
+  const text = `Text: ${first.charAt(0).toUpperCase()}${first.slice(1)}`;
+  return cutWords(text, SMS_NEXT_STEP_MAX - more.length) + more;
 }
 
 /** `hasLiveVisit`: see stageWithVisits (undefined = the lead has no linked visit rows). */
@@ -90,7 +129,8 @@ export function leadFromRow(row: LeadRow, hasLiveVisit?: boolean): Lead {
     cadence_total: 3,
     cadence_version_name: 'Rausch outreach',
     owner: 'Unassigned',
-    lead_type: (row.service_of_interest ?? undefined) as Lead['lead_type'],
+    // A placeholder's service was never said by the texter (old placeholders stored a default): none shown.
+    lead_type: (row.sms_placeholder ? undefined : str(row.service_of_interest).trim() || undefined) as Lead['lead_type'],
     is_test: false,
     number_block: null,
   };
@@ -168,6 +208,8 @@ export type CardRecord = {
   digits: string[];
   activityMs: number;
   firstSeenMs: number;
+  /** Two-way contact happened (see isContacted); drives 'Outreach at a glance' / lead_stats.contacted. */
+  contacted: boolean;
 };
 
 /** When an inbound call happened. */
@@ -258,7 +300,18 @@ export function allowedStages(kind: CallerKind, inboundLiveVisit: boolean): Lead
   return kind === 'inbound' ? ['attention', inboundLiveVisit ? 'booked' : 'closed'] : [...LEAD_STAGES];
 }
 
-function makeRecord(lead: LeadRow | null, calls: InboundCallRow[], stats: CallStatsRow | undefined, live: LiveVisitIndex): CardRecord {
+/**
+ * 'Contacted' = we reached them or they reached us:
+ * - any call on the card (an AI call to the lead or an inbound call from them), or the lead's last_called_at;
+ * - any text FROM them (an inbound text is two-way contact even when our reply failed);
+ * - any text of ours that went out. Failed / skipped / recorded texts are not contact.
+ * leads.sms_sent_at is NOT used: it is also set when no intro was sent (texted already / do not text).
+ */
+export function isContacted(callCount: number, lead: Pick<LeadRow, 'last_called_at'> | null, sms: SmsContactRow | undefined): boolean {
+  return callCount > 0 || Boolean(lead?.last_called_at) || Boolean(sms?.last_received_at) || Boolean(sms?.last_delivered_at);
+}
+
+function makeRecord(lead: LeadRow | null, calls: InboundCallRow[], stats: CallStatsRow | undefined, live: LiveVisitIndex, sms?: SmsContactRow): CardRecord {
   const sorted = [...calls].sort(newestCallFirst);
   // `structure` drives stage moves (a texted-in lead is still a lead with a cadence); `kind` is the source shown
   // and filtered on: a lead that came in by text is Inbound, never Outbound / website.
@@ -290,6 +343,7 @@ function makeRecord(lead: LeadRow | null, calls: InboundCallRow[], stats: CallSt
     digits: [lead?.phone, ...sorted.map((call) => call.caller_number)].map((p) => str(p).replace(/\D/g, '')).filter(Boolean),
     activityMs: timeOf(lastActivity),
     firstSeenMs: timeOf(firstSeen),
+    contacted: isContacted(card.call_count, lead, sms),
   };
 }
 
@@ -298,6 +352,7 @@ const newestLeadFirst = (a: LeadRow, b: LeadRow) => timeOf(b.created_at) - timeO
 /** Every card, unsorted. One per website lead, plus one per inbound caller that did not join a lead. */
 export function buildCards(rows: CardRows, live: LiveVisitIndex): CardRecord[] {
   const stats = new Map(rows.callStats.map((row) => [row.lead_id, row]));
+  const sms = new Map((rows.smsContacts ?? []).map((row) => [row.lead_id, row]));
   const leadsByPhone = new Map<string, LeadRow[]>();
   for (const lead of rows.leads) {
     const key = phoneLast10(lead.phone);
@@ -322,7 +377,7 @@ export function buildCards(rows: CardRows, live: LiveVisitIndex): CardRecord[] {
       else records.push(makeRecord(null, group, undefined, live));
     }
   }
-  for (const lead of rows.leads) records.push(makeRecord(lead, mergedInto.get(lead.id) ?? [], stats.get(lead.id), live));
+  for (const lead of rows.leads) records.push(makeRecord(lead, mergedInto.get(lead.id) ?? [], stats.get(lead.id), live, sms.get(lead.id)));
   return records;
 }
 
@@ -541,7 +596,7 @@ export function leadStats(records: CardRecord[], todayClinicDay: string): LeadSt
   const byDay = new Map(days.map((day) => [day, 0]));
   let contacted = 0;
   for (const r of records) {
-    if (r.card.call_count > 0 || r.card.last_contacted_at) contacted++;
+    if (r.contacted) contacted++;
     const day = clinicDay(new Date(r.firstSeenMs));
     if (byDay.has(day)) byDay.set(day, byDay.get(day)! + 1);
   }

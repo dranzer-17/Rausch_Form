@@ -275,6 +275,7 @@ export type CallPage = { items: CallRow[]; next_cursor: string | null; total: nu
 
 export type LeadStats = {
   total: number;
+  /** Leads with two-way contact: a call, a text of ours that went out, or a text from them (lib/crm-cards isContacted). */
   contacted: number;
   /** Last 14 clinic days, oldest first. */
   created_by_day: Array<{ day: string; count: number }>;
